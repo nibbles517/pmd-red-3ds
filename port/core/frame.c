@@ -98,7 +98,38 @@ static void ListFrameDone(int listMode, int listOk, int lines, uint16_t *dst, in
         sListStats.pal[l->palette]++;
         if (listMode == 3)
             return; // (the backend draws it: Backend_PresentList)
+        if (listMode == 4) { // (the harness: the 3D slider's top, as red-cyan anaglyph)
+            static GpuQuad eye[STEREO_MAX_QUADS];
+            static uint16_t right[SCREEN_W_MAX * SCREEN_H_MAX];
+            int n = Stereo_Quads(l, 1, 1.0f, eye, STEREO_MAX_QUADS);
+            GpuList_DrawQuads(l, n >= 0 ? eye : l->quads, n >= 0 ? n : l->quadCount, right, l->w);
+            n = Stereo_Quads(l, -1, 1.0f, eye, STEREO_MAX_QUADS);
+            GpuList_DrawQuads(l, n >= 0 ? eye : l->quads, n >= 0 ? n : l->quadCount, dst, stride);
+            for (int y = 0; y < lines; y++)
+                for (int x = 0; x < l->w; x++) {
+                    uint16_t *p = &dst[y * stride + x];
+                    *p = (uint16_t)((*p & 0x001F) | (right[y * l->w + x] & 0x7FE0));
+                }
+            return;
+        }
         GpuList_Draw(l, dst, stride);
+        if (listMode == 5 && l->stereo.on) { // (the harness: the depth map's cells over the picture)
+            const PortStereoMap *m = &l->stereo;
+            for (int y = 0; y < lines; y++)
+                for (int x = 0; x < l->w; x++) {
+                    int cx = x - m->originX, cy = y - m->originY[3];
+                    cx = (cx >= 0 ? cx / STEREO_CELL : -((-cx + STEREO_CELL - 1) / STEREO_CELL)) - m->cx0;
+                    cy = (cy >= 0 ? cy / STEREO_CELL : -((-cy + STEREO_CELL - 1) / STEREO_CELL)) - m->cy0;
+                    int d = (cx >= 0 && cy >= 0 && cx < STEREO_COLS && cy < STEREO_ROWS) ? m->depth[cy][cx] : 9;
+                    uint16_t *p = &dst[y * stride + x];
+                    if (d == STEREO_WALL)
+                        *p = (uint16_t)((*p & 0x7BDE) >> 1 | 0x0010);
+                    else if (d == STEREO_LOW)
+                        *p = (uint16_t)((*p & 0x7BDE) >> 1 | 0x4000);
+                    else if (d == 9)
+                        *p = 0;
+                }
+        }
         if (listMode == 2 && !sTitleListed) { // checked against the renderer (not the title: ListTitleSea)
             DrawFromCopies(lines, check, l->w);
             int bad = 0, fx = -1, fy = -1;
@@ -258,6 +289,7 @@ typedef struct {
     struct PortWideBg bg[4];
     uint8_t tile[4];
     uint8_t hudLines, hudLeft;
+    PortStereoMap stereo;
 } WideState;
 static WideState sLatched;
 static int sLatchValid;
@@ -268,6 +300,7 @@ static void SaveWide(WideState *w)
     memcpy(w->tile, gPortTileBg, sizeof(w->tile));
     w->hudLines = gPortHudLines;
     w->hudLeft = gPortHudLeft;
+    w->stereo = gPortStereo;
 }
 
 static void LoadWide(const WideState *w)
@@ -276,6 +309,7 @@ static void LoadWide(const WideState *w)
     memcpy(gPortTileBg, w->tile, sizeof(w->tile));
     gPortHudLines = w->hudLines;
     gPortHudLeft = w->hudLeft;
+    gPortStereo = w->stereo;
 }
 
 // One full frame of hardware: the visible lines, then VBlank.
@@ -681,6 +715,8 @@ static void RunFrame(void)
         gPortWideView--;
     if (gPortTitleView)
         gPortTitleView--;
+    if (gPortStereo.on)
+        gPortStereo.on--; // (the dungeon's frames set it again: 2)
     if (!wide) {
         memset(gPortWideBg, 0, sizeof(gPortWideBg));
         memset(gPortTileBg, 0, sizeof(gPortTileBg));
@@ -705,6 +741,7 @@ static void RunFrame(void)
         memset(gPortWideBg, 0, sizeof(gPortWideBg));
         memset(gPortTileBg, 0, sizeof(gPortTileBg));
         gPortHudLines = 0;
+        gPortStereo.on = 0;
         W16(0x00, picDispcnt & ~0x0C00);
         gPpuBackPic = menuPic;
     }
@@ -753,6 +790,7 @@ static void RunFrame(void)
     if (listMode) {
         memcpy(sStartRegs, gPortRegs, REG_COPY);
         GpuList_Begin(wide ? SCREEN_W : GBA_W, lines);
+        gGpuList.stereo = gPortStereo;
         listOk = 1;
     }
 

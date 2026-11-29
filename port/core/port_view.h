@@ -80,6 +80,26 @@ struct PortWideBg
 };
 extern struct PortWideBg gPortWideBg[4];
 
+// Stereoscopic 3D (GPU Drawing, the 3D slider up: gpulist.c Stereo_Quads):
+// in a dungeon, the floor's cells each at a depth of their own, walls nearer
+// than the floor, water and lava a little further. Set by the game every
+// dungeon frame (dungeon_vram.c); `on` counts down each frame (frame.c). The grid's
+// cells are STEREO_CELL pixels of the floor's map; cell (cx0 + c, cy0 + r)'s
+// depth is depth[r][c]; map pixel (0, 0) is at the list's (originX,
+// originY[bg]) for each of the floor's backgrounds (bgs: bit n, BG n).
+#define STEREO_CELL 24
+#define STEREO_COLS 20
+#define STEREO_ROWS 13
+enum { STEREO_FLOOR, STEREO_WALL, STEREO_LOW };
+typedef struct {
+    uint8_t on;
+    uint8_t bgs;
+    int16_t originX, originY[4];
+    int16_t cx0, cy0;
+    uint8_t depth[STEREO_ROWS][STEREO_COLS];
+} PortStereoMap;
+extern PortStereoMap gPortStereo;
+
 // Backgrounds drawn from VRAM as a GBA-sized picture repeated over the wide
 // screen, one copy centred (full-screen move effects), while unscrolled.
 extern uint8_t gPortTileBg[4];

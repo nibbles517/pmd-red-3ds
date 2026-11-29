@@ -88,6 +88,7 @@ typedef struct {
     int full;          // something didn't fit: the list can't be used
     int fallback;      // why the renderer couldn't describe the frame (GPU_WHY_*), 0: it could
     uint16_t border;   // the framed view's border colour (BGR555) | 0x8000; 0: black (gPortBorderFill)
+    PortStereoMap stereo; // the frame's depths (port_view.h: gPortStereo, as latched with the wide view)
 } GpuList;
 
 enum {
@@ -156,5 +157,16 @@ extern GpuObjSlot gGpuObjSlots[GPU_OBJ_SLOTS];
 
 // Draws the list in software: dst holds the picture (stride pixels a row)
 void GpuList_Draw(const GpuList *l, uint16_t *dst, int stride);
+// ... with these rectangles instead of its own (Stereo_Quads')
+void GpuList_DrawQuads(const GpuList *l, const GpuQuad *quads, int count, uint16_t *dst, int stride);
+
+// Stereoscopic 3D: the list's rectangles as one eye sees them (eye -1 left,
+// +1 right; strength 0..1, the 3D slider): each moved sideways by its depth
+// (the screen's plane: the windows, text and menus; behind it, the
+// dungeon's floor, its walls nearer, its sprites between), the floor's
+// background cut into its cells' depths (l->stereo). Returns how many, or -1
+// (more than max: drawn flat).
+#define STEREO_MAX_QUADS (GPU_MAX_QUADS * 2)
+int Stereo_Quads(const GpuList *l, int eye, float strength, GpuQuad *out, int max);
 
 #endif

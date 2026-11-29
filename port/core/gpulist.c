@@ -489,18 +489,23 @@ static inline uint16_t Texel(int tex, int x, int y)
 
 void GpuList_Draw(const GpuList *l, uint16_t *dst, int stride)
 {
+    GpuList_DrawQuads(l, l->quads, l->quadCount, dst, stride);
+}
+
+void GpuList_DrawQuads(const GpuList *l, const GpuQuad *quads, int count, uint16_t *dst, int stride)
+{
     // Back to front: the keys from the largest down (each key's in the order added)
-    static uint16_t order[GPU_MAX_QUADS], start[1024];
+    static uint16_t order[STEREO_MAX_QUADS], start[1024];
     memset(start, 0, sizeof(start));
-    for (int i = 0; i < l->quadCount; i++)
-        start[1023 - (l->quads[i].key & 1023)]++;
+    for (int i = 0; i < count; i++)
+        start[1023 - (quads[i].key & 1023)]++;
     for (int k = 0, sum = 0; k < 1024; k++) {
         int c = start[k];
         start[k] = (uint16_t)sum;
         sum += c;
     }
-    for (int i = 0; i < l->quadCount; i++)
-        order[start[1023 - (l->quads[i].key & 1023)]++] = (uint16_t)i;
+    for (int i = 0; i < count; i++)
+        order[start[1023 - (quads[i].key & 1023)]++] = (uint16_t)i;
 
     static uint8_t second[SCREEN_W_MAX * SCREEN_H_MAX]; // (the GPU's stencil)
     for (int y = 0; y < l->h; y++)
@@ -508,8 +513,8 @@ void GpuList_Draw(const GpuList *l, uint16_t *dst, int stride)
             dst[y * stride + x] = l->backdrop;
     memset(second, l->bdSecond, (size_t)l->w * l->h);
 
-    for (int n = 0; n < l->quadCount; n++) {
-        const GpuQuad *q = &l->quads[order[n]];
+    for (int n = 0; n < count; n++) {
+        const GpuQuad *q = &quads[order[n]];
         for (int j = 0; j < q->h; j++) {
             int y = q->dy + j;
             if (y < 0 || y >= l->h)
@@ -530,4 +535,105 @@ void GpuList_Draw(const GpuList *l, uint16_t *dst, int stride)
             }
         }
     }
+}
+
+// --- Stereoscopic 3D ----------------------------------------------------------------
+
+PortStereoMap gPortStereo;
+
+// Each depth's distance behind the screen (pixels each eye's picture moves,
+// at the slider's top): the floor furthest, walls nearer (they stand up out
+// of it), water and lava a little further than the floor, the dungeon's
+// sprites (on the floor, standing up) between; the windows and menus at the
+// screen's plane
+#define STEREO_D_FLOOR 3.0f
+#define STEREO_D_WALL 1.0f
+#define STEREO_D_LOW 3.5f
+#define STEREO_D_SPRITE 2.0f
+
+static inline int Shift(float d, int eye, float strength)
+{
+    float v = d * strength * (float)eye;
+    return (int)(v < 0 ? v - 0.5f : v + 0.5f);
+}
+
+static inline int FloorDiv(int a, int b)
+{
+    return a >= 0 ? a / b : -((-a + b - 1) / b);
+}
+
+int Stereo_Quads(const GpuList *l, int eye, float strength, GpuQuad *out, int max)
+{
+    const PortStereoMap *m = &l->stereo;
+    const int shiftFloor = Shift(STEREO_D_FLOOR, eye, strength);
+    const int shifts[3] = { shiftFloor, Shift(STEREO_D_WALL, eye, strength), Shift(STEREO_D_LOW, eye, strength) };
+    const int shiftSprite = Shift(STEREO_D_SPRITE, eye, strength);
+    int n = 0;
+
+#define STEREO_PUT(q) do { if (n >= max) return -1; out[n++] = (q); } while (0)
+    for (int i = 0; i < l->quadCount; i++) {
+        GpuQuad q = l->quads[i];
+        if (!m->on) {
+            STEREO_PUT(q);
+            continue;
+        }
+        if (q.tex == GTEX_OBJ) {
+            // (the dungeon's sprites: priority 1 to 3; the menus' cursors
+            // and such are priority 0, at the screen's plane)
+            if ((q.key >> 8) >= 1)
+                q.dx += shiftSprite;
+            STEREO_PUT(q);
+            continue;
+        }
+        if (q.tex > GTEX_BG3 || !(m->bgs & (1 << q.tex)) || (q.flags & (GQ_HFLIP | GQ_VFLIP))) {
+            STEREO_PUT(q);
+            continue;
+        }
+        // The floor's background: all of it at the floor's depth, then its
+        // cells that aren't floor again at theirs (over it: where a wall
+        // moves aside, the floor's picture of it shows, like its side)
+        GpuQuad f = q;
+        f.dx += shiftFloor;
+        STEREO_PUT(f);
+        const int ox = m->originX, oy = m->originY[q.tex];
+        int y = q.dy;
+        while (y < q.dy + q.h) {
+            int cy = FloorDiv(y - oy, STEREO_CELL);
+            int yEnd = oy + (cy + 1) * STEREO_CELL;
+            if (yEnd > q.dy + q.h)
+                yEnd = q.dy + q.h;
+            int r = cy - m->cy0;
+            int x = q.dx;
+            while (r >= 0 && r < STEREO_ROWS && x < q.dx + q.w) {
+                int cx = FloorDiv(x - ox, STEREO_CELL);
+                int c = cx - m->cx0;
+                int d = (c >= 0 && c < STEREO_COLS) ? m->depth[r][c] : STEREO_FLOOR;
+                // (a run of cells at the same depth: one rectangle)
+                int xEnd = ox + (cx + 1) * STEREO_CELL;
+                while (xEnd < q.dx + q.w) {
+                    int c2 = c + (xEnd - (ox + (cx + 1) * STEREO_CELL)) / STEREO_CELL + 1;
+                    int d2 = (c2 >= 0 && c2 < STEREO_COLS) ? m->depth[r][c2] : STEREO_FLOOR;
+                    if (d2 != d)
+                        break;
+                    xEnd += STEREO_CELL;
+                }
+                if (xEnd > q.dx + q.w)
+                    xEnd = q.dx + q.w;
+                if (d != STEREO_FLOOR && d < 3 && shifts[d] != shiftFloor) {
+                    GpuQuad p = q;
+                    p.dx = (int16_t)(x + shifts[d]);
+                    p.dy = (int16_t)y;
+                    p.w = (int16_t)(xEnd - x);
+                    p.h = (int16_t)(yEnd - y);
+                    p.sx = (int16_t)(q.sx + (x - q.dx));
+                    p.sy = (int16_t)(q.sy + (y - q.dy));
+                    STEREO_PUT(p);
+                }
+                x = xEnd;
+            }
+            y = yEnd;
+        }
+    }
+#undef STEREO_PUT
+    return n;
 }

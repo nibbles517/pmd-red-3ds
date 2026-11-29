@@ -342,6 +342,11 @@ typedef struct {
 
 static bool sGpu; // the GPU puts the pictures on the screens
 static C3D_RenderTarget *sTargetTop, *sTargetBottom;
+// Stereoscopic 3D (the 3D slider, GPU Drawing in a dungeon): the right eye's
+// picture (sTargetTop the left's). A frame drawn only on the left shows flat
+// (citro3d swaps the top screen in 3D only when the right one was drawn).
+static C3D_RenderTarget *sTargetRight;
+static float sStereoDrawn; // the slider's level the main picture was last drawn with (0: flat)
 static C3D_Mtx sProjTop, sProjBottom;
 static DVLB_s *sShaderDvlb;
 static shaderProgram_s sShader;
@@ -370,7 +375,7 @@ static void GpuInit(void)
         Backend_Log("video: CPU (cpu-video.txt)");
         return;
     }
-    if (!C3D_Init(C3D_DEFAULT_CMDBUF_SIZE * 4)) { // (room for GPU Drawing's rectangles)
+    if (!C3D_Init(C3D_DEFAULT_CMDBUF_SIZE * 8)) { // (room for GPU Drawing's rectangles: both eyes')
         Backend_Log("video: CPU (citro3d did not start)");
         return;
     }
@@ -385,6 +390,11 @@ static void GpuInit(void)
         return;
     }
     C3D_RenderTargetSetOutput(sTargetTop, GFX_TOP, GFX_LEFT, SCREEN_TRANSFER_FLAGS);
+    sTargetRight = C3D_RenderTargetCreate(240, 400, GPU_RB_RGBA8, GPU_RB_DEPTH24_STENCIL8);
+    if (sTargetRight != NULL) {
+        C3D_RenderTargetSetOutput(sTargetRight, GFX_TOP, GFX_RIGHT, SCREEN_TRANSFER_FLAGS);
+        gfxSet3D(true);
+    }
     C3D_RenderTargetSetOutput(sTargetBottom, GFX_BOTTOM, GFX_LEFT, SCREEN_TRANSFER_FLAGS);
 
     shaderProgramInit(&sShader);
@@ -1023,13 +1033,13 @@ static void GlSetBlend(bool blend, int stencilRef, GPU_TESTFUNC test, GPU_STENCI
 
 // The list on its screen: picture (x, y, w, h) on the screen is the frame
 // The list on `target`: the frame at (fx, fy), fw x fh
-static void GpuDrawList(C3D_RenderTarget *target, const C3D_Mtx *proj, const GpuList *l, unsigned level,
-                        int fx, int fy, int fw, int fh)
+static void GpuDrawList(C3D_RenderTarget *target, const C3D_Mtx *proj, const GpuList *l, const GpuQuad *quads,
+                        int quadCount, unsigned level, int fx, int fy, int fw, int fh)
 {
     const float sx = (float)fw / sGlFrameW, sy = (float)fh / sGlFrameH;
     const float px = fx + sGlOx * sx, py = fy + sGlOy * sy;
     C3D_Tex *texs[6] = { &sGlBg[0], &sGlBg[1], &sGlBg[2], &sGlBg[3], &sGlStrip, &sGlObj };
-    static uint16_t order[GPU_MAX_QUADS], start[1024];
+    static uint16_t order[STEREO_MAX_QUADS], start[1024];
 
     C3D_RenderTargetClear(target, C3D_CLEAR_ALL, 0x000000FF, (u32)(l->bdSecond ? 1 : 0) << 24);
     C3D_FrameDrawOn(target);
@@ -1110,15 +1120,15 @@ static void GpuDrawList(C3D_RenderTarget *target, const C3D_Mtx *proj, const Gpu
 
     // Back to front: the keys from the largest down (each key's in the order added)
     memset(start, 0, sizeof(start));
-    for (int i = 0; i < l->quadCount; i++)
-        start[1023 - (l->quads[i].key & 1023)]++;
+    for (int i = 0; i < quadCount; i++)
+        start[1023 - (quads[i].key & 1023)]++;
     for (int k = 0, sum = 0; k < 1024; k++) {
         int c = start[k];
         start[k] = (uint16_t)sum;
         sum += c;
     }
-    for (int i = 0; i < l->quadCount; i++)
-        order[start[1023 - (l->quads[i].key & 1023)]++] = (uint16_t)i;
+    for (int i = 0; i < quadCount; i++)
+        order[start[1023 - (quads[i].key & 1023)]++] = (uint16_t)i;
 
     // Batches: the rectangles in a row with the same texture and state go in
     // one draw (as triangles); a first target's (two passes) only with its
@@ -1162,8 +1172,8 @@ static void GpuDrawList(C3D_RenderTarget *target, const C3D_Mtx *proj, const Gpu
         } \
     } while (0)
 
-    for (int n = 0; n < l->quadCount; n++) {
-        const GpuQuad *q = &l->quads[order[n]];
+    for (int n = 0; n < quadCount; n++) {
+        const GpuQuad *q = &quads[order[n]];
         // Cut to the list's area (sprites can reach past it)
         int dx0 = q->dx, dy0 = q->dy, dx1 = q->dx + q->w, dy1 = q->dy + q->h;
         int cx0 = dx0 < 0 ? 0 : dx0, cy0 = dy0 < 0 ? 0 : dy0;
@@ -1203,9 +1213,10 @@ static void GpuDrawList(C3D_RenderTarget *target, const C3D_Mtx *proj, const Gpu
 // Scaled: the list 1:1 into the canvas, then the canvas on the screen,
 // bilinear (the edges' pixels at the edges' texel centres: nothing past the
 // frame blended in)
-static void GpuDrawCanvas(C3D_RenderTarget *target, const C3D_Mtx *proj, const GpuList *l, unsigned level)
+static void GpuDrawCanvas(C3D_RenderTarget *target, const C3D_Mtx *proj, const GpuList *l, const GpuQuad *quads,
+                          int quadCount, unsigned level)
 {
-    GpuDrawList(sCanvasTarget, &sProjCanvas, l, level, 0, 0, sGlFrameW, sGlFrameH);
+    GpuDrawList(sCanvasTarget, &sProjCanvas, l, quads, quadCount, level, 0, 0, sGlFrameW, sGlFrameH);
     float x0 = (float)sGpuMain.x, y0 = (float)sGpuMain.y;
     float x1 = (float)(sGpuMain.x + sGpuMain.w), y1 = (float)(sGpuMain.y + sGpuMain.h);
     float u0 = 0.5f / CANVAS_W, u1 = (sGlFrameW - 0.5f) / CANVAS_W;
@@ -1267,7 +1278,11 @@ static void GpuDrawFrame(void)
     unsigned level = (unsigned)(sFadeLevel * 255 / FADE_FRAMES);
     unsigned subLevel = level * (unsigned)Port_SubScreenBrightness() >> 8; // (its own fades too)
     gfxScreen_t mainScreen = sBottom ? GFX_BOTTOM : GFX_TOP, subScreen = sBottom ? GFX_TOP : GFX_BOTTOM;
-    bool drawMain = sGpuMain.shown && (sGpuMain.dirty || sGpuMain.level != level);
+    // Stereoscopic 3D: the slider's level, when the frame has depths (a dungeon's, on the top screen)
+    float slider = (sTargetRight != NULL && !sBottom && sGlList != NULL && sGlList->stereo.on) ? osGet3DSliderState() : 0.0f;
+    if (slider < 0.05f)
+        slider = 0.0f;
+    bool drawMain = sGpuMain.shown && (sGpuMain.dirty || sGpuMain.level != level || (sGlList != NULL && slider != sStereoDrawn));
     bool drawSub = sGpuSub.shown && sSubModeIsPicture() && (sGpuSub.dirty || sGpuSub.level != subLevel);
     // Busy Screen: Skip. The main screen's last picture still waits for its
     // swap (at the next VBlank: after a late frame, no VBlank was waited for)
@@ -1309,11 +1324,29 @@ static void GpuDrawFrame(void)
         }
         C3D_RenderTarget *target = sBottom ? sTargetBottom : sTargetTop;
         const C3D_Mtx *proj = sBottom ? &sProjBottom : &sProjTop;
-        if ((sGpuMain.w == sGlFrameW && sGpuMain.h == sGlFrameH) || sCanvasTarget == NULL
-            || sGlFrameW > CANVAS_W || sGlFrameH > CANVAS_H)
-            GpuDrawList(target, proj, sGlList, level, sGpuMain.x, sGpuMain.y, sGpuMain.w, sGpuMain.h);
-        else
-            GpuDrawCanvas(target, proj, sGlList, level);
+        bool direct = (sGpuMain.w == sGlFrameW && sGpuMain.h == sGlFrameH) || sCanvasTarget == NULL
+                   || sGlFrameW > CANVAS_W || sGlFrameH > CANVAS_H;
+        static GpuQuad sEye[STEREO_MAX_QUADS];
+        int eyes = slider > 0.0f ? 2 : 1;
+        for (int e = 0; e < eyes; e++) {
+            const GpuQuad *quads = sGlList->quads;
+            int count = sGlList->quadCount;
+            C3D_RenderTarget *t = target;
+            if (eyes == 2) {
+                int n = Stereo_Quads(sGlList, e == 0 ? -1 : 1, slider, sEye, STEREO_MAX_QUADS);
+                if (n >= 0) {
+                    quads = sEye;
+                    count = n;
+                }
+                if (e == 1)
+                    t = sTargetRight;
+            }
+            if (direct)
+                GpuDrawList(t, proj, sGlList, quads, count, level, sGpuMain.x, sGpuMain.y, sGpuMain.w, sGpuMain.h);
+            else
+                GpuDrawCanvas(t, proj, sGlList, quads, count, level);
+        }
+        sStereoDrawn = slider;
     }
     // The screen change fade: the texture's colours times a grey
     C3D_TexEnv *env = C3D_GetTexEnv(0);
@@ -1893,7 +1926,7 @@ static void ClearGameScreen(void)
     for (int i = 0; i < 2; i++) {
         memset(gfxGetFramebuffer(screen, GFX_LEFT, NULL, NULL), 0, size);
         gfxFlushBuffers();
-        gfxSwapBuffers();
+        gfxScreenSwapBuffers(screen, false);
     }
 }
 
@@ -2379,6 +2412,7 @@ void Backend_Log(const char *fmt, ...)
 void Backend_Fatal(const char *msg)
 {
     LogStop(); // (the message straight to the file)
+    gfxSet3D(false);
     Backend_Log("FATAL: %s", msg);
     if (sSubMode != SUB_TEXT)
         consoleInit(sBottom ? GFX_TOP : GFX_BOTTOM, &sConsole);

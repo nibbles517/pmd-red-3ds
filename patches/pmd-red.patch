@@ -5024,7 +5024,7 @@ index 60311546..1c3f273b 100644
  
              switch (GetEntityType(ent)) {
 diff --git a/src/dungeon_vram.c b/src/dungeon_vram.c
-index 99689873..4657e31c 100644
+index 99689873..dab21676 100644
 --- a/src/dungeon_vram.c
 +++ b/src/dungeon_vram.c
 @@ -1,4 +1,10 @@
@@ -5038,7 +5038,49 @@ index 99689873..4657e31c 100644
  #include "globaldata.h"
  #include "dungeon_vram.h"
  #include "structs/str_dungeon.h"
-@@ -182,6 +188,27 @@ static void sub_803E490(u32 unused)
+@@ -35,6 +41,41 @@
+ #include "effect_main.h"
+ #include "dungeon_mon_sprite_render.h"
+ #include "dungeon_8041AD0.h"
++#ifdef PLATFORM_3DS
++#include "structs/map.h"
++
++// Stereoscopic 3D (port_view.h): each cell in sight's depth, walls standing
++// out of the floor, water and lava below it
++static void PortStereo_Fill(void)
++{
++    PortStereoMap *m = &gPortStereo;
++    s32 camX = gDungeon->unk181e8.cameraPixelPos.x;
++    s32 camY = gDungeon->unk181e8.cameraPixelPos.y;
++    s32 ox = PORT_WIDE_SIZE ? WIDE_OX : 0;
++    s32 r, c;
++
++    m->originX = ox - camX;
++    m->originY[3] = -(camY - gDungeon->unk181e8.unk181FC);
++    m->originY[2] = -camY;
++    m->bgs = gDungeon->unk181e8.unk1821A ? 0x0C : 0x08;
++    // (the screen's left edge's cell, one more each side)
++    m->cx0 = (camX - ox >= 0 ? (camX - ox) / STEREO_CELL : -((ox - camX + STEREO_CELL - 1) / STEREO_CELL)) - 1;
++    m->cy0 = (camY >= 0 ? camY / STEREO_CELL : -((-camY + STEREO_CELL - 1) / STEREO_CELL)) - 1;
++    for (r = 0; r < STEREO_ROWS; r++) {
++        for (c = 0; c < STEREO_COLS; c++) {
++            s32 x = m->cx0 + c, y = m->cy0 + r;
++            u8 d = STEREO_WALL; // (and outside the map)
++            switch (GetTerrainType(GetTile(x, y))) {
++                case TERRAIN_TYPE_NORMAL: d = STEREO_FLOOR; break;
++                case TERRAIN_TYPE_SECONDARY: d = STEREO_LOW; break;
++                case TERRAIN_TYPE_NORMAL | TERRAIN_TYPE_SECONDARY: d = STEREO_FLOOR; break; // (chasms)
++            }
++            m->depth[r][c] = d;
++        }
++    }
++    m->on = 2; // (this frame and the next: frame.c)
++}
++#endif
+ 
+ // File split is correct. This technical file deals with windows, advancing frames(v-blanks) and vram / pal set-up.
+ 
+@@ -182,6 +223,28 @@ static void sub_803E490(u32 unused)
          SetBG2RegOffsets(0, 0);
      }
      SetBG3RegOffsets(gDungeon->unk181e8.cameraPixelPos.x, gDungeon->unk181e8.cameraPixelPos.y - gDungeon->unk181e8.unk181FC);
@@ -5062,11 +5104,12 @@ index 99689873..4657e31c 100644
 +        // otherwise BG2 is the move effects' (Psychic's picture...)
 +        gPortTileBg[2] = !gDungeon->unk181e8.unk1821A;
 +    }
++    PortStereo_Fill();
 +#endif
      sub_806CC10();
      sub_804522C();
      sub_803F9CC();
-@@ -407,6 +434,9 @@ void sub_803E874(bool8 r10, s32 r9)
+@@ -407,6 +470,9 @@ void sub_803E874(bool8 r10, s32 r9)
          color++;
          index++;
      }
@@ -5076,7 +5119,7 @@ index 99689873..4657e31c 100644
  }
  
  void BgColorCallNullsub4(void)
-@@ -544,6 +574,29 @@ static const WindowTemplates gUnknown_80F63D0 =
+@@ -544,6 +610,29 @@ static const WindowTemplates gUnknown_80F63D0 =
      }
  };
  
@@ -5106,7 +5149,7 @@ index 99689873..4657e31c 100644
  // kind==8 uses the `name` param.
  void sub_803EAF0(u32 kind, u8 *name)
  {
-@@ -624,7 +677,11 @@ void sub_803EAF0(u32 kind, u8 *name)
+@@ -624,7 +713,11 @@ void sub_803EAF0(u32 kind, u8 *name)
              }
  
              ResetUnusedInputStruct();
@@ -5118,7 +5161,7 @@ index 99689873..4657e31c 100644
              break;
          }
          case 10: {
-@@ -730,7 +787,11 @@ static void sub_803EDF0(void)
+@@ -730,7 +823,11 @@ static void sub_803EDF0(void)
      y2 = (gDungeon->unk181e8.cameraPixelPos.y + 24);
      y = y1 - y2;
  
@@ -12646,16 +12689,19 @@ index 8c6dc0c5..0bdaa609 100644
          return gDummyScenarioText;
      }
 diff --git a/src/run_dungeon.c b/src/run_dungeon.c
-index f6108c72..39b325bd 100644
+index f6108c72..847d7ebc 100644
 --- a/src/run_dungeon.c
 +++ b/src/run_dungeon.c
-@@ -1,4 +1,5 @@
+@@ -1,4 +1,8 @@
  #include "global.h"
++#ifdef PLATFORM_3DS
++#include "port_game.h"
++#endif
 +#include "port_cheats.h"
  #include "globaldata.h"
  #include "run_dungeon.h"
  #include "constants/dungeon.h"
-@@ -65,6 +66,20 @@
+@@ -65,6 +69,20 @@
  #include "adventure_info.h"
  #include "decompress_sir.h"
  
@@ -12676,7 +12722,7 @@ index f6108c72..39b325bd 100644
  EWRAM_INIT struct UnkStruct_203B414 *gUnknown_203B414 = NULL;
  EWRAM_INIT Dungeon *gDungeon = NULL;
  static EWRAM_INIT u8 *gSerializedData_203B41C = NULL;
-@@ -390,6 +405,13 @@ void RunDungeon_Async(DungeonSetupStruct *setupPtr)
+@@ -390,6 +408,13 @@ void RunDungeon_Async(DungeonSetupStruct *setupPtr)
              sub_806AB2C();
          }
  
@@ -12690,7 +12736,7 @@ index f6108c72..39b325bd 100644
          if (gDungeon->unk7 == 0) {
              sub_803E748();
          }
-@@ -456,6 +478,9 @@ void RunDungeon_Async(DungeonSetupStruct *setupPtr)
+@@ -456,6 +481,9 @@ void RunDungeon_Async(DungeonSetupStruct *setupPtr)
              gDungeon->unk181e8.unk18218 = 0;
              gDungeon->unk181e8.unk18219 = 1;
              do {
@@ -12700,7 +12746,7 @@ index f6108c72..39b325bd 100644
                  RunFractionalTurn_Async(param);
                  param = FALSE;
              } while (!IsFloorOver());
-@@ -495,6 +520,18 @@ void RunDungeon_Async(DungeonSetupStruct *setupPtr)
+@@ -495,6 +523,18 @@ void RunDungeon_Async(DungeonSetupStruct *setupPtr)
          }
  
          DungeonWaitFrames_Async(4, 0x4F);
@@ -12719,7 +12765,17 @@ index f6108c72..39b325bd 100644
          if (gDungeon->unk7 == 0) {
              sub_803E830();
          }
-@@ -742,7 +779,7 @@ void sub_8043D60(void)
+@@ -667,6 +707,9 @@ void RunDungeon_Async(DungeonSetupStruct *setupPtr)
+         }
+     }
+     sub_800DB7C();
++#ifdef PLATFORM_3DS
++    gPortStereo.on = 0; // (port_view.h) // (port_view.h)
++#endif
+     gDungeon = NULL;
+     gSerializedData_203B41C = 0;
+     nullsub_16();
+@@ -742,7 +785,7 @@ void sub_8043D60(void)
              for (i = 0; i < MAX_MON_MOVES; i++) {
                  Move *move = &monInfo->moves.moves[i];
                  if (move->moveFlags & MOVE_FLAG_EXISTS) {
