@@ -67,8 +67,6 @@ size.
 ## Known bugs
 
 **Graphics**
-- With GPU Drawing on, too many sprites in a dungeon can make an item's sprite
-  show corrupted.
 - In most cutscenes, Pokémon outside the original GBA screen pop in and out, or
   freeze there.
 - In sizes bigger than DS, some scenes have black edges at the sides: their

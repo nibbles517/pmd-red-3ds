@@ -1665,6 +1665,8 @@ static void MeterEndFrame(void)
     sMeterStart = now;
 }
 
+void Backend_DumpPicture(const uint16_t *px, int w, int h) { (void)px; (void)w; (void)h; } // (the harness's)
+
 void Backend_Present(const uint16_t *frame, int width, int height)
 {
     // NULL: a frame Frame Skip did not draw. During the screen change fade

@@ -85,6 +85,76 @@ void Port_GpuListCounts(uint32_t *listed, uint32_t why[GPU_WHY_COUNT])
     memcpy(why, sListStats.why, sizeof(sListStats.why));
 }
 
+// The harness's model of the 3DS's sprite texture (main.c GpuListUpload):
+// the slots sent to it as the 3DS sends them (made again or their bank's
+// colours changed, and shown), coloured then; checked against what this
+// frame's sprite rectangles should show. Sprites wrong on the 3DS's screen
+// and right in the list (the renderer's check) show here.
+static void ObjTextureCheck(const GpuList *l)
+{
+    static uint16_t *texIdx, *texCol;
+    static uint16_t lastBase[256];
+    static int lastOk;
+    static unsigned long sBadFrames;
+    if (texIdx == NULL) {
+        texIdx = malloc(GPU_OBJ_W * GPU_OBJ_H * 2);
+        texCol = malloc(GPU_OBJ_W * GPU_OBJ_H * 2);
+        if (texIdx == NULL || texCol == NULL)
+            return;
+        memset(texIdx, 0xFF, GPU_OBJ_W * GPU_OBJ_H * 2);
+    }
+    if (sFrames % 5 == 3)
+        return; // (as the 3DS's Busy Screen: Skip, a frame now and then not drawn: nothing sent)
+    unsigned changedObj = 0;
+    for (int i = 0; i < 256; i++)
+        if (!lastOk || l->base[256 + i] != lastBase[i]) {
+            changedObj |= 1u << (i >> 4);
+            lastBase[i] = l->base[256 + i];
+        }
+    lastOk = 1;
+    for (int i = 0; i < GPU_OBJ_SLOTS; i++) {
+        GpuObjSlot *o = &gGpuObjSlots[i];
+        if (!o->look)
+            continue;
+        if (changedObj && (o->bank == 0xFFFF || ((changedObj >> o->bank) & 1)))
+            o->gpuDirty = 1;
+        if (!o->gpuDirty || o->used != l->frame)
+            continue;
+        o->gpuDirty = 0;
+        for (int y = o->y & ~7; y < ((o->y + o->h) & ~7); y++)
+            for (int x = o->x & ~7; x < ((o->x + o->w) & ~7); x++) {
+                uint16_t n = gGpuObj[y][x];
+                texIdx[y * GPU_OBJ_W + x] = n;
+                texCol[y * GPU_OBJ_W + x] = (n & 0x8000) ? 0 : l->base[256 + (n & 0xFF)];
+            }
+    }
+    int bad = 0, firstQ = -1, fx = 0, fy = 0;
+    for (int i = 0; i < l->quadCount; i++) {
+        const GpuQuad *q = &l->quads[i];
+        if (q->tex != GTEX_OBJ)
+            continue;
+        for (int y = q->sy; y < q->sy + q->h; y++)
+            for (int x = q->sx; x < q->sx + q->w; x++) {
+                uint16_t n = gGpuObj[y][x], t = texIdx[y * GPU_OBJ_W + x];
+                int wrong = (n & 0x8000) ? !(t & 0x8000) : (t != n || texCol[y * GPU_OBJ_W + x] != l->base[256 + (n & 0xFF)]);
+                if (wrong && !bad++) { firstQ = i; fx = x; fy = y; }
+            }
+    }
+    if (bad && ++sBadFrames <= 200) {
+        const GpuQuad *q = &l->quads[firstQ];
+        int slot = -1;
+        for (int i = 0; i < GPU_OBJ_SLOTS; i++)
+            if (gGpuObjSlots[i].look && gGpuObjSlots[i].x <= fx && fx < gGpuObjSlots[i].x + gGpuObjSlots[i].w
+                && gGpuObjSlots[i].y <= fy && fy < gGpuObjSlots[i].y + gGpuObjSlots[i].h)
+                slot = i;
+        const GpuObjSlot *o = slot >= 0 ? &gGpuObjSlots[slot] : NULL;
+        Backend_Log("gpu-tex: frame %lu (list %lu): %d sprite texels wrong, first at tex %d,%d (screen %d,%d %dx%d) slot %d look %08lx built %lu used %lu bank %d",
+                    (unsigned long)sFrames, (unsigned long)l->frame, bad, fx, fy, q->dx, q->dy, q->w, q->h, slot,
+                    o ? (unsigned long)o->look : 0ul, o ? (unsigned long)o->built : 0ul, o ? (unsigned long)o->used : 0ul,
+                    o ? o->bank : -1);
+    }
+}
+
 static void ListFrameDone(int listMode, int listOk, int lines, uint16_t *dst, int stride)
 {
     static uint16_t check[SCREEN_W_MAX * SCREEN_H_MAX];
@@ -130,7 +200,9 @@ static void ListFrameDone(int listMode, int listOk, int lines, uint16_t *dst, in
                         *p = 0;
                 }
         }
-        if (listMode == 2 && !sTitleListed) { // checked against the renderer (not the title: ListTitleSea)
+        if (listMode == 2 || listMode == 6)
+            ObjTextureCheck(l);
+        if ((listMode == 2 || (listMode == 6 && sFrames % 8 == 0)) && !sTitleListed) { // (6: every 8th frame) // checked against the renderer (not the title: ListTitleSea)
             DrawFromCopies(lines, check, l->w);
             int bad = 0, fx = -1, fy = -1;
             for (int y = 0; y < lines; y++)
@@ -140,7 +212,9 @@ static void ListFrameDone(int listMode, int listOk, int lines, uint16_t *dst, in
                     }
             if (bad) {
                 sListStats.bad++;
-                if (sListStats.bad <= 40)
+                if (sListStats.bad <= 400)
+                    Backend_DumpPicture(check, l->w, lines); // (the harness: the renderer's picture beside the list's)
+                if (sListStats.bad <= 400)
                     Backend_Log("gpu-list: frame %lu: %d pixels differ, first at %d,%d (list %04x, renderer %04x); %d quads",
                                 (unsigned long)sFrames, bad, fx, fy, dst[fy * stride + fx], check[fy * l->w + fx], l->quadCount);
             }
@@ -148,7 +222,7 @@ static void ListFrameDone(int listMode, int listOk, int lines, uint16_t *dst, in
     }
     else {
         sListStats.why[l->fallback]++;
-        if (listMode == 2 && sListStats.why[l->fallback] <= 8) // (the harness's check: which frames)
+        if ((listMode == 2 || listMode == 6) && sListStats.why[l->fallback] <= 8) // (the harness's check: which frames)
             Backend_Log("gpu-list: frame %lu not listed: %s", (unsigned long)sFrames, gGpuWhy[l->fallback]);
         DrawFromCopies(lines, dst, stride);
     }

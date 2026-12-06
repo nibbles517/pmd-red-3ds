@@ -93,17 +93,21 @@ HARNESS_ELF := $(BUILD)/pmd-red-harness.elf
 $(HARNESS_OBJ)/%.o: port/harness/%.c port/core/port.h
 	@mkdir -p $(dir $@)
 	@$(GAME_CC) $(CORE_CFLAGS) -c $< -o $@
+# The harness's player (--bot) reads the game's state: built like game code
+$(HARNESS_OBJ)/bot.o: port/harness/bot.c
+	@mkdir -p $(dir $@)
+	@$(GAME_CC) $(ARCH_FLAGS) $(GAME_ABI_FLAGS) -O2 -g -w $(GAME_CPPFLAGS) -c $< -o $@
 $(HARNESS_OBJ)/%.o: port/harness/%.S
 	@mkdir -p $(dir $@)
 	@$(GAME_CC) $(ARCH_FLAGS) -c $< -o $@
 
 harness: $(HARNESS_ELF)
 
-$(HARNESS_ELF): $(GAME_OBJS) $(PORT_OBJS) $(GAME_DATA_OBJS) $(HARNESS_OBJ)/start.o $(HARNESS_OBJ)/backend.o port/harness/harness.ld port/game_init_sections.ld port/game_bss_sections.ld
+$(HARNESS_ELF): $(GAME_OBJS) $(PORT_OBJS) $(GAME_DATA_OBJS) $(HARNESS_OBJ)/start.o $(HARNESS_OBJ)/backend.o $(HARNESS_OBJ)/bot.o port/harness/harness.ld port/game_init_sections.ld port/game_bss_sections.ld
 	@# Link against newlib's ARM-mode hard-float build (armv5te+fp runs on the 3DS's ARMv6K).
 	@$(GAME_CC) -marm -march=armv5te+fp -mfloat-abi=hard -nostartfiles -T port/harness/harness.ld -L port \
 		-Wl,--no-warn-rwx-segments -Wl,-Map,$(BUILD)/pmd-red-harness.map -o $@ \
-		$(HARNESS_OBJ)/start.o $(HARNESS_OBJ)/backend.o $(PORT_OBJS) $(GAME_OBJS) $(GAME_DATA_OBJS) -lm -lc -lnosys -lgcc
+		$(HARNESS_OBJ)/start.o $(HARNESS_OBJ)/backend.o $(HARNESS_OBJ)/bot.o $(PORT_OBJS) $(GAME_OBJS) $(GAME_DATA_OBJS) -lm -lc -lnosys -lgcc
 	@echo "  LD   $@"
 
 # ---------------------------------------------------------------------------

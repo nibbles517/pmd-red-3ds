@@ -21,7 +21,7 @@ import argparse, os, struct, sys, time, wave, zlib
 
 from unicorn import Uc, UcError, UC_ARCH_ARM, UC_MODE_ARM, UC_HOOK_MEM_WRITE, UC_HOOK_MEM_READ, \
     UC_HOOK_MEM_UNMAPPED, UC_PROT_ALL, UC_HOOK_CODE
-from unicorn.arm_const import UC_ARM_REG_PC, UC_ARM_REG_LR, UC_ARM_REG_SP, UC_CPU_ARM_1176
+from unicorn.arm_const import UC_ARM_REG_PC, UC_ARM_REG_LR, UC_ARM_REG_SP, UC_ARM_REG_CPSR, UC_CPU_ARM_1176
 
 IO_BASE = 0xF0000000
 KEYS = {'A': 0, 'B': 1, 'SELECT': 2, 'START': 3, 'RIGHT': 4, 'LEFT': 5, 'UP': 6, 'DOWN': 7, 'R': 8, 'L': 9, 'Y': 10, 'X': 11, 'ZL': 12, 'ZR': 13, 'CUP': 14, 'CDOWN': 15}
@@ -157,6 +157,15 @@ class Harness:
             a = addrs[0] + (int(off, 0) if off else 0)
             self.watch_base[w] = a
             self.uc.hook_add(UC_HOOK_MEM_WRITE, self.on_watch, user_data=w, begin=a, end=a + int(ln or '4', 0) - 1)
+        self.zeros = []
+        for z in args.zero:  # SYMBOL+OFF:LEN zeroed at every frame's end (counters that stop logging)
+            spec, _, ln = z.partition(':')
+            name, _, off = spec.partition('+')
+            addrs = [v for v, _, n in self.syms if n == name]
+            if addrs:
+                self.zeros.append((addrs[0] + (int(off, 0) if off else 0), int(ln or '4', 0)))
+            else:
+                print(f'--zero: no symbol {name}')
         for name in args.trace:
             addrs = [v for v, _, n in self.syms if n == name]
             if not addrs:
@@ -256,6 +265,10 @@ class Harness:
             val = 1 if self.args.late_every and self.frame % self.args.late_every == 0 else 0
         elif reg == 22:  # start a GBA song this frame? (--song FRAME:N)
             val = self.songs.get(self.frame, 0)
+        elif reg == 24:
+            val = self.args.bot_seed
+        elif reg == 23:  # the harness's player (port/harness/bot.c)
+            val = 1 if self.args.bot and self.frame >= self.args.bot else 0
         elif reg == 21:  # the drawing list's mode (port/core/gpulist.h)
             val = self.args.gpu_list
         elif reg == 14:  # render the second screen this frame?
@@ -269,7 +282,10 @@ class Harness:
         self.regs[reg] = value
         if reg == 0:  # putchar
             if value == 10:
-                print('[game]', self.line.decode(errors='replace'), flush=True)
+                text = self.line.decode(errors='replace')
+                print('[game]', text, flush=True)
+                if text.startswith('gpu-tex:') or (text.startswith('gpu-list: frame') and 'differ' in text):
+                    self.shot_next = getattr(self, 'shot_next', 0) + 1
                 self.line.clear()
             else:
                 self.line.append(value & 0xFF)
@@ -284,10 +300,25 @@ class Harness:
             if getattr(self, 'pending_capture_png', None):
                 open(self.pending_capture_png[:-4] + '.frame', 'wb').write(self.last_frame)
                 self.pending_capture_png = None
+            if getattr(self, 'shot_next', 0) and getattr(self, 'mismatch_shots', 0) < self.args.max_bad:
+                self.shot_next = 0
+                self.mismatch_shots = getattr(self, 'mismatch_shots', 0) + 1
+                write_png(os.path.join(self.args.out, f'bad_{self.frame:06d}.png'), self.last_frame, *self.last_size)
             if self.wants_shot():
                 write_png(os.path.join(self.args.out, f'frame_{self.frame:05d}.png'), self.last_frame, *self.last_size)
+        elif reg == 26:  # a picture to save (the renderer's, beside a list that differs)
+            w, h = self.regs[25] >> 16, self.regs[25] & 0xFFFF
+            n = getattr(self, 'dumps', 0)
+            if n < self.args.max_bad:
+                self.dumps = n + 1
+                write_png(os.path.join(self.args.out, f'bad_{self.frame + 1:06d}_ren.png'), bytes(uc.mem_read(value, w * h * 2)), w, h)
         elif reg == 3:  # end of frame
             self.frame += 1
+            for a, n in self.zeros:
+                uc.mem_write(a, bytes(n))
+            if self.args.state_every and self.args.save_state and self.frame % self.args.state_every == 0:
+                self.pending_state = True
+                uc.emu_stop()
             if self.frame >= self.args.frames:
                 uc.emu_stop()
         elif reg == 4:  # exit
@@ -442,7 +473,18 @@ class Harness:
             if self.args.profile:
                 self.run_profiled(start)
             else:
-                self.uc.emu_start(start, 0xFFFFFFFF)
+                while True:
+                    self.pending_state = False
+                    self.uc.emu_start(start, 0xFFFFFFFF)
+                    if not self.pending_state or self.frame >= self.args.frames or self.exit_code is not None:
+                        break
+                    # (every --state-every frames: STATE.a and STATE.b in turn)
+                    n = self.frame // self.args.state_every
+                    self.save_state(f'{self.args.save_state}.{"ab"[n % 2]}')
+                    print(f'state saved: {self.args.save_state}.{"ab"[n % 2]} at frame {self.frame}', flush=True)
+                    start = self.uc.reg_read(UC_ARM_REG_PC)
+                    if self.uc.reg_read(UC_ARM_REG_CPSR) & 0x20:
+                        start |= 1
         except UcError as e:
             pc = self.uc.reg_read(UC_ARM_REG_PC)
             lr = self.uc.reg_read(UC_ARM_REG_LR)
@@ -509,6 +551,11 @@ def main():
     ap.add_argument('--trace', action='append', default=[], help='log calls to this function (frame, r0-r3, lr)')
     ap.add_argument('--watch', action='append', default=[], help='log writes to SYMBOL+OFFSET[:LEN]')
     ap.add_argument('--late-every', type=int, default=0, help='report every Nth frame as late (Frame Skip: Auto)')
+    ap.add_argument('--bot', type=int, default=0, help='from this frame on, the harness\'s player plays (port/harness/bot.c)')
+    ap.add_argument('--zero', action='append', default=[], help='SYMBOL+OFF:LEN zeroed at every frame\'s end')
+    ap.add_argument('--max-bad', type=int, default=300, help='most mismatch pictures saved')
+    ap.add_argument('--bot-seed', type=int, default=0, help='the player\'s variant (0: the usual)')
+    ap.add_argument('--state-every', type=int, default=0, help='save the state every N frames (STATE.a / STATE.b in turn, --save-state names it)')
     ap.add_argument('--gpu-list', type=int, default=0, help='drawing list: 1 draw frames from it, 2 also check them against the renderer')
     ap.add_argument('--sub-always', action='store_true', help='render the second screen every frame (as on the 3DS)')
     ap.add_argument('--profile-pcs', help='write the sampled PCs here (address count)')

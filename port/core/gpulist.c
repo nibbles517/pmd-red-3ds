@@ -249,10 +249,24 @@ uint16_t *GpuList_Obj(int x, int y, int w, int h, int flags, uint16_t key, uint3
         l->full = 1;
         return NULL;
     }
+    int big = w > h ? w : h, c = big > 32 ? 0 : big > 16 ? 1 : big > 8 ? 2 : 3;
     int slot = ObjFind(look);
+    if (slot >= 0 && (slot < sClassFirst[c] || slot >= sClassFirst[c] + sClassCount[c])) {
+        // Its slot is another size's: a blended sprite's copy (its look is
+        // its place in front, not its size), the place's sprite now larger.
+        // Made in it, it ran over the slots beside it, whose sprites then
+        // showed others' pixels (until their tiles next changed). A slot
+        // of its own size instead.
+        static int sLogged;
+        if (sLogged++ < 20)
+            Backend_Log("gpu-list: sprite %08lx in a slot of another size (%dx%d)", (unsigned long)look, w, h);
+#ifndef GPU_OBJ_SIZE_BUG
+        gGpuObjSlots[slot].look = 0;
+        slot = -1;
+#endif
+    }
     int build = slot < 0 || changed > gGpuObjSlots[slot].built;
     if (slot < 0) { // a slot of its class: a free one, else the one shown longest ago (not this frame)
-        int big = w > h ? w : h, c = big > 32 ? 0 : big > 16 ? 1 : big > 8 ? 2 : 3;
         uint32_t oldest = 0xFFFFFFFF;
         for (int i = sClassFirst[c]; i < sClassFirst[c] + sClassCount[c]; i++) {
             GpuObjSlot *s = &gGpuObjSlots[i];

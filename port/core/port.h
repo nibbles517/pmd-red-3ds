@@ -131,7 +131,8 @@ enum { PORT_MARK_FRAME_START, PORT_MARK_DRAWN, PORT_MARK_PRESENTED, PORT_MARK_VB
 void Backend_Mark(int mark, int skipped);
 const char *Port_SceneName(void); // "dungeon", "ground" or "other" (options.c)
 const char *Port_SettingsSummary(void); // e.g. "size=DS sub=Blue skip=Auto"
-uint16_t Backend_PollKeys(void);               // active-high GBA key bits
+uint16_t Backend_PollKeys(void);
+void Backend_DumpPicture(const uint16_t *px, int w, int h); // (the harness: a picture saved for a check; the 3DS: nothing)               // active-high GBA key bits
 void Backend_EndFrame(void);                   // pacing; may also service the OS
 void Backend_Log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void Backend_Fatal(const char *msg) __attribute__((noreturn));

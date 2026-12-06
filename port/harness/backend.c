@@ -21,6 +21,9 @@ enum {
     IO_SUB_SIZE = 18,     // write: the next IO_SUBSCREEN picture's width << 16 | height
     IO_ARG = 19, IO_HANDLE = 20, // data files: offset, handle
     IO_GPULIST = 21,      // read: the drawing list's mode (Backend_GpuListMode)
+    IO_BOT = 23,
+    IO_BOT_SEED = 24,     // read: the player's variant (--bot-seed)
+    IO_DUMP_SIZE = 25, IO_DUMP = 26, // write: a picture's width << 16 | height, then its address (saved as a PNG)          // read: nonzero = the harness's player plays (bot.c, --bot)
     IO_SONG = 22,         // read each frame: nonzero = stop the GBA music and start this song (--song)
 };
 enum { CMD_SAVE_STORE = 1, CMD_SAVE_LOAD = 2, CMD_CONFIG_STORE = 3, CMD_CONFIG_LOAD = 4, CMD_SAVE_SLOT = 5,
@@ -120,7 +123,14 @@ void Backend_Present(const uint16_t *frame, int width, int height)
     IO[IO_PRESENT_SIZE] = (uint32_t)(width << 16 | height);
     IO[IO_PRESENT] = (uint32_t)(uintptr_t)frame;
 }
-uint16_t Backend_PollKeys(void) { return (uint16_t)IO[IO_KEYS]; }
+uint16_t Bot_Keys(uint16_t keys);
+uint32_t Bot_Seed(void) { return IO[IO_BOT_SEED]; }
+void Backend_DumpPicture(const uint16_t *px, int w, int h)
+{
+    IO[IO_DUMP_SIZE] = (uint32_t)(w << 16 | h);
+    IO[IO_DUMP] = (uint32_t)(uintptr_t)px;
+}
+uint16_t Backend_PollKeys(void) { return IO[IO_BOT] ? Bot_Keys((uint16_t)IO[IO_KEYS]) : (uint16_t)IO[IO_KEYS]; }
 void m4aMPlayAllStop(void);
 void m4aSongNumStart(uint16_t n);
 void Backend_EndFrame(void)
