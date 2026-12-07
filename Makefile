@@ -160,10 +160,10 @@ prelink-shared: $(SCRUB)/.done $(PORT_OBJS)
 	@$(PREFIX)ld -r -S -o $(PRELINK_SHARED) $(PORT_OBJS) $(CORE_OBJ)/stamp.o $(SCRUB_OBJS)
 	@echo "  LD   $(PRELINK_SHARED) (partial, without the ROM's data)"
 
-harness-shared: $(SCRUB)/.done $(PORT_OBJS) $(HARNESS_OBJ)/start.o $(HARNESS_OBJ)/backend.o
+harness-shared: $(SCRUB)/.done $(PORT_OBJS) $(HARNESS_OBJ)/start.o $(HARNESS_OBJ)/backend.o $(HARNESS_OBJ)/bot.o
 	@$(GAME_CC) -marm -march=armv5te+fp -mfloat-abi=hard -nostartfiles -T port/harness/harness.ld -L port \
 		-Wl,--no-warn-rwx-segments -Wl,-Map,$(BUILD)/pmd-red-harness-shared.map -o $(BUILD)/pmd-red-harness-shared.elf \
-		$(HARNESS_OBJ)/start.o $(HARNESS_OBJ)/backend.o $(PORT_OBJS) $(SCRUB_OBJS) -lm -lc -lnosys -lgcc
+		$(HARNESS_OBJ)/start.o $(HARNESS_OBJ)/backend.o $(HARNESS_OBJ)/bot.o $(PORT_OBJS) $(SCRUB_OBJS) -lm -lc -lnosys -lgcc
 	@echo "  LD   $(BUILD)/pmd-red-harness-shared.elf"
 
 romdata-list: $(SCRUB_IN)
