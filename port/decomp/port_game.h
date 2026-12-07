@@ -53,7 +53,12 @@ struct PortConfig
                             // in the game options' touch screen bit, which now just follows it: game_options.c)
     u8 extraMusic;          // Music Options > Extra Music: 0 Off, 1 On (Explorers of Sky's songs on some floors)
     u8 extraVolume;         // Music Options > Extra Volume: tens of percent (10 = 100%), its songs' own volume
+    // Graphics Options > 3D Settings: each layer's depth in dungeons
+    // (port_view.h STEREO_LAYER_*), + PORT_STEREO_ZERO: 0 to 20, -10 (into
+    // the screen) to +10 (out of it)
+    u8 stereo[5];
 };
+#define PORT_STEREO_ZERO 10
 
 extern struct PortConfig gPortConfig;
 enum { PORT_FRAMESKIP_OFF, PORT_FRAMESKIP_AUTO, PORT_FRAMESKIP_ALWAYS };

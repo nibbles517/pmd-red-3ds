@@ -347,6 +347,11 @@ static C3D_RenderTarget *sTargetTop, *sTargetBottom;
 // (citro3d swaps the top screen in 3D only when the right one was drawn).
 static C3D_RenderTarget *sTargetRight;
 static float sStereoDrawn; // the slider's level the main picture was last drawn with (0: flat)
+// The top screen in 3D mode only in dungeons (elsewhere 2D, the 3D light
+// off, as when a game can't be shown in 3D); kept a moment after the last
+// dungeon frame, so a frame drawn without depths doesn't flick the light
+static bool s3DMode;
+static int s3DHold;
 static C3D_Mtx sProjTop, sProjBottom;
 static DVLB_s *sShaderDvlb;
 static shaderProgram_s sShader;
@@ -393,7 +398,7 @@ static void GpuInit(void)
     sTargetRight = C3D_RenderTargetCreate(240, 400, GPU_RB_RGBA8, GPU_RB_DEPTH24_STENCIL8);
     if (sTargetRight != NULL) {
         C3D_RenderTargetSetOutput(sTargetRight, GFX_TOP, GFX_RIGHT, SCREEN_TRANSFER_FLAGS);
-        gfxSet3D(true);
+        gfxSet3D(false); // (dungeons only: GpuDrawFrame)
     }
     C3D_RenderTargetSetOutput(sTargetBottom, GFX_BOTTOM, GFX_LEFT, SCREEN_TRANSFER_FLAGS);
 
@@ -1279,7 +1284,16 @@ static void GpuDrawFrame(void)
     unsigned subLevel = level * (unsigned)Port_SubScreenBrightness() >> 8; // (its own fades too)
     gfxScreen_t mainScreen = sBottom ? GFX_BOTTOM : GFX_TOP, subScreen = sBottom ? GFX_TOP : GFX_BOTTOM;
     // Stereoscopic 3D: the slider's level, when the frame has depths (a dungeon's, on the top screen)
-    float slider = (sTargetRight != NULL && !sBottom && sGlList != NULL && sGlList->stereo.on) ? osGet3DSliderState() : 0.0f;
+    bool depths = sTargetRight != NULL && !sBottom && sGlList != NULL && sGlList->stereo.on;
+    if (depths)
+        s3DHold = 30;
+    else if (s3DHold > 0)
+        s3DHold--;
+    if (s3DMode != (s3DHold > 0)) {
+        s3DMode = s3DHold > 0;
+        gfxSet3D(s3DMode);
+    }
+    float slider = depths ? osGet3DSliderState() : 0.0f;
     if (slider < 0.05f)
         slider = 0.0f;
     bool drawMain = sGpuMain.shown && (sGpuMain.dirty || sGpuMain.level != level || (sGlList != NULL && slider != sStereoDrawn));
@@ -2384,6 +2398,11 @@ void Backend_EndFrame(void)
             gfxFlushBuffers();
         GpuDrawFrame();
     } else {
+        if (s3DMode) { // (the CPU's pictures: never in 3D)
+            s3DMode = false;
+            s3DHold = 0;
+            gfxSet3D(false);
+        }
         gfxFlushBuffers();
         // A skipped frame leaves the main screen's buffers as they are.
         if (sMainPresented)

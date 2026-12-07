@@ -555,19 +555,15 @@ void GpuList_DrawQuads(const GpuList *l, const GpuQuad *quads, int count, uint16
 
 PortStereoMap gPortStereo;
 
-// Each depth's distance behind the screen (pixels each eye's picture moves,
-// at the slider's top): the floor furthest, walls nearer (they stand up out
-// of it), water and lava a little further than the floor, the dungeon's
-// sprites (on the floor, standing up) between; the windows and menus at the
-// screen's plane
-#define STEREO_D_FLOOR 3.0f
-#define STEREO_D_WALL 1.0f
-#define STEREO_D_LOW 3.5f
-#define STEREO_D_SPRITE 2.0f
+// Each layer's depth (l->stereo.layer, Game Options > 3D Settings): out of
+// the screen (positive) or into it, in half pixels each eye's picture moves
+// at the slider's top. As first set: the floor at the screen, walls standing
+// out of it, water and lava a little below it, the dungeon's sprites a little
+// out, the windows and menus furthest out (in front of everything they cover)
 
-static inline int Shift(float d, int eye, float strength)
+static inline int Shift(int layer, int eye, float strength)
 {
-    float v = d * strength * (float)eye;
+    float v = -0.5f * (float)layer * strength * (float)eye; // (out: the left eye's picture to the right)
     return (int)(v < 0 ? v - 0.5f : v + 0.5f);
 }
 
@@ -579,9 +575,11 @@ static inline int FloorDiv(int a, int b)
 int Stereo_Quads(const GpuList *l, int eye, float strength, GpuQuad *out, int max)
 {
     const PortStereoMap *m = &l->stereo;
-    const int shiftFloor = Shift(STEREO_D_FLOOR, eye, strength);
-    const int shifts[3] = { shiftFloor, Shift(STEREO_D_WALL, eye, strength), Shift(STEREO_D_LOW, eye, strength) };
-    const int shiftSprite = Shift(STEREO_D_SPRITE, eye, strength);
+    const int shiftFloor = Shift(m->layer[STEREO_LAYER_FLOOR], eye, strength);
+    const int shifts[3] = { shiftFloor, Shift(m->layer[STEREO_LAYER_WALL], eye, strength),
+                            Shift(m->layer[STEREO_LAYER_LOW], eye, strength) };
+    const int shiftSprite = Shift(m->layer[STEREO_LAYER_SPRITE], eye, strength);
+    const int shiftUi = Shift(m->layer[STEREO_LAYER_UI], eye, strength);
     int n = 0;
 
 #define STEREO_PUT(q) do { if (n >= max) return -1; out[n++] = (q); } while (0)
@@ -593,13 +591,19 @@ int Stereo_Quads(const GpuList *l, int eye, float strength, GpuQuad *out, int ma
         }
         if (q.tex == GTEX_OBJ) {
             // (the dungeon's sprites: priority 1 to 3; the menus' cursors
-            // and such are priority 0, at the screen's plane)
-            if ((q.key >> 8) >= 1)
-                q.dx += shiftSprite;
+            // and such are priority 0, with the menus)
+            q.dx += (q.key >> 8) >= 1 ? shiftSprite : shiftUi;
             STEREO_PUT(q);
             continue;
         }
-        if (q.tex > GTEX_BG3 || !(m->bgs & (1 << q.tex)) || (q.flags & (GQ_HFLIP | GQ_VFLIP))) {
+        int bg = q.tex <= GTEX_BG3 ? q.tex : (q.key & 3); // (a strip: its background's line)
+        if (!(m->bgs & (1 << bg))) {
+            q.dx += shiftUi; // (the windows, text, the map over the floor)
+            STEREO_PUT(q);
+            continue;
+        }
+        if (q.tex > GTEX_BG3 || (q.flags & (GQ_HFLIP | GQ_VFLIP))) {
+            q.dx += shiftFloor; // (the floor's, not cut into cells)
             STEREO_PUT(q);
             continue;
         }

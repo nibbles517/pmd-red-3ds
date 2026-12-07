@@ -32,6 +32,7 @@ static const char *const sCheatNames[PORT_CHEATS] = {
 static const char *const sCheatExp[CHEAT_EXP_MAX + 1] = { "Off", "0x", "2x", "4x", "8x", "16x", "32x", "64x", "128x" };
 static bool8 sRunOptionsPending;
 
+static const s8 sStereoDefaults[5] = { 0, 6, -2, 3, 7 }; // (port_view.h STEREO_LAYER_*)
 static void IniLoad(const char *text, uint32_t len);
 static bool8 IniSave(void);
 
@@ -66,6 +67,10 @@ static void SetDefaultConfig(void)
     // Layout Options (in dungeons)
     gPortConfig.layoutSubScreen = PORT_SUB_LAYOUT_BLUE;
     gPortConfig.layoutInfo = 1; // Additional Info: On
+    // 3D Settings: floor at the screen, walls out of it, water and lava a
+    // little below, sprites a little out, windows furthest out
+    for (int i = 0; i < 5; i++)
+        gPortConfig.stereo[i] = (u8)(PORT_STEREO_ZERO + sStereoDefaults[i]);
 }
 
 static void CheckConfig(void);
@@ -153,8 +158,11 @@ void Port_LoadConfig(void)
         c.version = 14;
         c.busyWait = 0;
     }
-    if (c.version == PORT_CONFIG_VERSION)
+    if (c.version == PORT_CONFIG_VERSION) {
         gPortConfig = c;
+        for (int i = 0; i < 5; i++) // (config.bin is older than 3D Settings)
+            gPortConfig.stereo[i] = (u8)(PORT_STEREO_ZERO + sStereoDefaults[i]);
+    }
     CheckConfig();
     IniSave();
     Port_ExtraMusicPreload(gPortConfig.extraMusic); // (Extra Music on: its songs read at start)
@@ -196,6 +204,9 @@ static void CheckConfig(void)
         gPortConfig.saveSlot = 0;
     if (gPortConfig.mainScreenTop > 1)
         gPortConfig.mainScreenTop = 0;
+    for (int i = 0; i < 5; i++)
+        if (gPortConfig.stereo[i] > 2 * PORT_STEREO_ZERO)
+            gPortConfig.stereo[i] = (u8)(PORT_STEREO_ZERO + sStereoDefaults[i]);
     memset(gPortConfig.unused1, 0, sizeof(gPortConfig.unused1));
     gPortConfig.version = PORT_CONFIG_VERSION;
     Port_UpdateScreenSize();
@@ -346,8 +357,9 @@ static const char *const sRunOptionNames[PORT_RUN_OPTIONS] = {
 typedef struct {
     const char *section, *key;
     u8 *value;
-    const char *const *names; // value i is names[i]; NULL: INI_VOLUME
+    const char *const *names; // value i is names[i]; NULL: a volume (10%-400%); sIniDepth: a depth (-10 to +10)
 } IniSetting;
+static const char *const sIniDepth[] = { NULL };
 
 static const IniSetting sIni[] = {
     { "Graphics Options", "Frame Skip", &gPortConfig.frameSkip, sIniSkip },
@@ -362,6 +374,11 @@ static const IniSetting sIni[] = {
     { "Sub-Screen Settings", "Scale", &gPortConfig.layout[1][1], sIniScales },
     { "Layout Options", "Sub-Screen Layout", &gPortConfig.layoutSubScreen, sIniLayouts },
     { "Controls Options", "Button Style", &gPortConfig.buttonStyle, sIniButtons },
+    { "3D Settings", "Floor", &gPortConfig.stereo[0], sIniDepth },
+    { "3D Settings", "Walls", &gPortConfig.stereo[1], sIniDepth },
+    { "3D Settings", "Water and Lava", &gPortConfig.stereo[2], sIniDepth },
+    { "3D Settings", "Pokemon and Items", &gPortConfig.stereo[3], sIniDepth },
+    { "3D Settings", "Menus and Text", &gPortConfig.stereo[4], sIniDepth },
     { "Music Options", "Music Style", &gPortConfig.musicStyle, sIniStyles },
     { "Music Options", "Sound Effects", &gPortConfig.sfxStyle, sIniStyles },
     { "Music Options", "Music Volume", &gPortConfig.musicVolume, NULL },
@@ -394,6 +411,17 @@ static bool8 IniSame(const char *a, int len, const char *b)
 
 static void IniValue(const IniSetting *s, const char *v, int len)
 {
+    if (s->names == sIniDepth) { // "+6", "-2", "0"
+        int n = 0, digits = 0, neg = 0;
+        for (int i = 0; i < len; i++) {
+            if (v[i] >= '0' && v[i] <= '9') { n = n * 10 + v[i] - '0'; digits++; if (n > 99) n = 99; }
+            else if (v[i] == '-' && digits == 0) neg = 1;
+            else if (v[i] != ' ' && v[i] != '\t' && v[i] != '+') return;
+        }
+        if (digits > 0 && n <= PORT_STEREO_ZERO)
+            *s->value = (u8)(PORT_STEREO_ZERO + (neg ? -n : n));
+        return;
+    }
     if (s->names == NULL) { // "190%" (the % may be left out)
         int n = 0, digits = 0;
         for (int i = 0; i < len; i++) {
@@ -509,13 +537,17 @@ static bool8 IniSave(void)
             section = s->section;
             INI_PRINT("\n[%s]\n", section);
         }
-        if (s->names == NULL)
+        if (s->names == sIniDepth)
+            snprintf(value, sizeof(value), *s->value > PORT_STEREO_ZERO ? "+%d" : "%d", *s->value - PORT_STEREO_ZERO);
+        else if (s->names == NULL)
             snprintf(value, sizeof(value), "%d%%", *s->value * 10);
         else
             snprintf(value, sizeof(value), "%s", s->names[*s->value]); // (CheckConfig: in range)
         snprintf(line, sizeof(line), "%s = %s", s->key, value);
         INI_PRINT("%-32s; ", line);
-        if (s->names == NULL)
+        if (s->names == sIniDepth)
+            INI_PRINT("-10 (into the screen) to +10 (out of it)\n");
+        else if (s->names == NULL)
             INI_PRINT("10%% to 400%%, in steps of 10%%\n");
         else {
             const char *sep = "";

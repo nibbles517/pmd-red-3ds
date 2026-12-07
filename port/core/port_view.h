@@ -91,12 +91,18 @@ extern struct PortWideBg gPortWideBg[4];
 #define STEREO_COLS 20
 #define STEREO_ROWS 13
 enum { STEREO_FLOOR, STEREO_WALL, STEREO_LOW };
+// Each layer's depth (Game Options > Graphics Options > 3D Settings): in
+// half pixels each eye's picture moves at the slider's top, out of the screen
+// (positive) or into it (negative)
+enum { STEREO_LAYER_FLOOR, STEREO_LAYER_WALL, STEREO_LAYER_LOW, STEREO_LAYER_SPRITE, STEREO_LAYER_UI, STEREO_LAYERS };
+#define STEREO_LAYER_MAX 10
 typedef struct {
     uint8_t on;
     uint8_t bgs;
     int16_t originX, originY[4];
     int16_t cx0, cy0;
     uint8_t depth[STEREO_ROWS][STEREO_COLS];
+    int8_t layer[STEREO_LAYERS]; // (STEREO_LAYER_*)
 } PortStereoMap;
 extern PortStereoMap gPortStereo;
 

@@ -3364,7 +3364,7 @@ index ebfade56..145950bc 100644
              y = GetMenuEntryYCoord(&gDungeonMenu, i);
              if MOVE_FLAG_LINK_CHAIN(move) {
 diff --git a/src/dungeon_menu_others.c b/src/dungeon_menu_others.c
-index 0680f301..533c80b9 100644
+index 0680f301..b07e7a73 100644
 --- a/src/dungeon_menu_others.c
 +++ b/src/dungeon_menu_others.c
 @@ -31,6 +31,12 @@
@@ -3403,7 +3403,7 @@ index 0680f301..533c80b9 100644
  
          if (gDungeon->unk4)
              break;
-@@ -146,9 +161,349 @@ void ShowDungeonOthersMenu(void)
+@@ -146,9 +161,391 @@ void ShowDungeonOthersMenu(void)
  
  enum {
      GAME_OPTION_DUNGEON,
@@ -3425,8 +3425,8 @@ index 0680f301..533c80b9 100644
 +// outside dungeons (the same settings: the port's config, and the game's own
 +// window color, player gender and Main Screen); Layout Options the second
 +// screen's layout and more. Changes take effect at once.
-+enum { PAGE_WINDOWS, PAGE_LAYOUT, PAGE_GRAPHICS, PAGE_MAIN_SETTINGS, PAGE_SUB_SETTINGS, PAGE_CONTROLS, PAGE_COUNT };
-+#define PAGE_ROWS 5
++enum { PAGE_WINDOWS, PAGE_LAYOUT, PAGE_GRAPHICS, PAGE_MAIN_SETTINGS, PAGE_SUB_SETTINGS, PAGE_CONTROLS, PAGE_STEREO, PAGE_COUNT };
++#define PAGE_ROWS 6
 +#define NO_LINK 0xFF
 +static u8 sPortValues[PAGE_COUNT][PAGE_ROWS]; // [page][row]
 +static u8 sPortOpened[PAGE_COUNT][PAGE_ROWS];
@@ -3474,6 +3474,14 @@ index 0680f301..533c80b9 100644
 +static const u8 sTextControlOptions[] = _("Controls Options");
 +static const u8 sTextHintControlsY[] = _("{L_BUTTON}+{A_BUTTON}: Use set move\n{L_BUTTON}+{B_BUTTON}: Display message log\n{L_BUTTON}+{R_BUTTON}: Throw set item\n{R_BUTTON}+{DPAD}: Move diagonally\n{SELECT_BUTTON}: Floor map\nHold Y: Rotate mode\nSelect item/move + {START_BUTTON}: Description");
 +static const u8 sTextButtonStyle[] = _("Button Style");
++static const u8 sText3DSettings[] = _("3D Settings");
++static const u8 sTextFloor[] = _("Floor");
++static const u8 sTextWalls[] = _("Walls");
++static const u8 sTextWaterLava[] = _("Water & Lava");
++static const u8 sTextPokemonItems[] = _("Pokémon & Items");
++static const u8 sTextMenusText[] = _("Menus & Text");
++// A row of a number (3D Settings' depths): count 0..20 shown as -10..+10
++#define NUMBER_ROW 21
 +
 +static const struct PortRow {
 +    const u8 *label;
@@ -3496,6 +3504,7 @@ index 0680f301..533c80b9 100644
 +        { sTextMainScreen, 2, 80, 40, { sTextTop, sTextBottom }, 0, NO_LINK }, // the game's (touch screen) option
 +        { sTextMainScreenSettings, 0, 0, 0, { NULL }, 0, PAGE_MAIN_SETTINGS },
 +        { sTextSubScreenSettings, 0, 0, 0, { NULL }, 0, PAGE_SUB_SETTINGS },
++        { sText3DSettings, 0, 0, 0, { NULL }, 0, PAGE_STEREO },
 +    },
 +    [PAGE_MAIN_SETTINGS] = {
 +        { sTextSize, 4, 64, 40, { sTextGBA, sTextDS, sTextFit, sText3DS }, 0, NO_LINK },
@@ -3509,10 +3518,18 @@ index 0680f301..533c80b9 100644
 +    [PAGE_CONTROLS] = {
 +        { sTextButtonStyle, 2, 96, 32, { sTextGBA, sTextDS }, 0, NO_LINK },
 +    },
++    [PAGE_STEREO] = { // (each layer's depth: port_view.h STEREO_LAYER_*)
++        { sTextFloor, NUMBER_ROW, 120, 0, { NULL }, 0, NO_LINK },
++        { sTextWalls, NUMBER_ROW, 120, 0, { NULL }, 0, NO_LINK },
++        { sTextWaterLava, NUMBER_ROW, 120, 0, { NULL }, 0, NO_LINK },
++        { sTextPokemonItems, NUMBER_ROW, 120, 0, { NULL }, 0, NO_LINK },
++        { sTextMenusText, NUMBER_ROW, 120, 0, { NULL }, 0, NO_LINK },
++    },
  };
-+static const u8 sPortRowCount[PAGE_COUNT] = { 2, 2, 5, 2, 3, 1 };
++static const u8 sPortRowCount[PAGE_COUNT] = { 2, 2, 6, 2, 3, 1, 5 };
 +static const u8 *const sPortTitles[PAGE_COUNT] = {
-+    NULL, sTextLayoutOptions, sTextGraphicsOptions, sTextMainScreenSettings, sTextSubScreenSettings, sTextControlOptions
++    NULL, sTextLayoutOptions, sTextGraphicsOptions, sTextMainScreenSettings, sTextSubScreenSettings, sTextControlOptions,
++    sText3DSettings
 +}; // (Windows Options: gOptionsOthersTextPtr)
 +
 +static void PortLoadValues(void)
@@ -3533,6 +3550,8 @@ index 0680f301..533c80b9 100644
 +                                        ? gPortConfig.layout[1][0] - PORT_SIZE_DS : 0;
 +    sPortValues[PAGE_SUB_SETTINGS][2] = gPortConfig.layout[1][1] < 3 ? gPortConfig.layout[1][1] : 0;
 +    sPortValues[PAGE_CONTROLS][0] = gPortConfig.buttonStyle == PORT_BUTTONS_GBA ? PORT_BUTTONS_GBA : PORT_BUTTONS_DS;
++    for (s32 i = 0; i < 5; i++)
++        sPortValues[PAGE_STEREO][i] = gPortConfig.stereo[i] <= 2 * PORT_STEREO_ZERO ? gPortConfig.stereo[i] : PORT_STEREO_ZERO;
 +    memcpy(sPortOpened, sPortValues, sizeof(sPortValues));
 +}
 +
@@ -3543,7 +3562,8 @@ index 0680f301..533c80b9 100644
 +        || memcmp(sPortOpened[PAGE_GRAPHICS], sPortValues[PAGE_GRAPHICS], 2) != 0
 +        || memcmp(sPortOpened[PAGE_MAIN_SETTINGS], sPortValues[PAGE_MAIN_SETTINGS], PAGE_ROWS) != 0
 +        || memcmp(sPortOpened[PAGE_SUB_SETTINGS], sPortValues[PAGE_SUB_SETTINGS], PAGE_ROWS) != 0
-+        || memcmp(sPortOpened[PAGE_CONTROLS], sPortValues[PAGE_CONTROLS], PAGE_ROWS) != 0;
++        || memcmp(sPortOpened[PAGE_CONTROLS], sPortValues[PAGE_CONTROLS], PAGE_ROWS) != 0
++        || memcmp(sPortOpened[PAGE_STEREO], sPortValues[PAGE_STEREO], PAGE_ROWS) != 0;
 +}
 +
 +// As outside dungeons (options_menu1.c): a change takes effect at once...
@@ -3570,6 +3590,8 @@ index 0680f301..533c80b9 100644
 +    gPortConfig.layout[1][0] = PORT_SIZE_DS + sPortValues[PAGE_SUB_SETTINGS][1];
 +    gPortConfig.layout[1][1] = sPortValues[PAGE_SUB_SETTINGS][2];
 +    gPortConfig.buttonStyle = sPortValues[PAGE_CONTROLS][0];
++    for (s32 i = 0; i < 5; i++)
++        gPortConfig.stereo[i] = sPortValues[PAGE_STEREO][i];
 +    sub_803E13C();
 +    LoadDungeonMapPalette();
 +    // Size changed: the floor is kept in a different map in GBA size
@@ -3604,6 +3626,12 @@ index 0680f301..533c80b9 100644
 +    s32 n = sPortRows[sPortPage][row].count;
 +    if (n == 0)
 +        return FALSE;
++    if (n == NUMBER_ROW) { // (a number: no wrapping round)
++        s32 v = sPortValues[sPortPage][row] + step;
++        if (v >= 0 && v < n)
++            sPortValues[sPortPage][row] = v;
++        return TRUE;
++    }
 +    sPortValues[sPortPage][row] = (sPortValues[sPortPage][row] + n + step) % n;
 +    return TRUE;
 +}
@@ -3675,6 +3703,20 @@ index 0680f301..533c80b9 100644
 +        PrintPortText(8, y, row->label, row->count != 0 && row->placeholder == (1 << row->count) - 1);
 +        if (row->count == 0)
 +            continue; // a page of its own
++        if (row->count == NUMBER_ROW) { // "-2", "0", "+6"
++            u8 num[8];
++            s32 d = v - PORT_STEREO_ZERO, k = 0;
++            num[k++] = d > 0 ? '+' : d < 0 ? '-' : ' ';
++            if (d < 0)
++                d = -d;
++            if (d >= 10)
++                num[k++] = '0' + d / 10;
++            num[k++] = '0' + d % 10;
++            num[k] = 0;
++            PrintPortText(row->x0, y, num, FALSE);
++            AddDoubleUnderScoreHighlight(0, row->x0, y + 10, GetStringLineWidth(num), 7);
++            continue;
++        }
 +        for (c = 0; c < row->count; c++)
 +            PrintPortText(row->x0 + c * row->step, y, row->choices[c], (row->placeholder >> c) & 1);
 +        AddDoubleUnderScoreHighlight(0, row->x0 + v * row->step, y + 10, GetStringLineWidth(row->choices[v]), 7);
@@ -3754,7 +3796,7 @@ index 0680f301..533c80b9 100644
  
  static void ShowGameOptionsMenu(void)
  {
-@@ -185,6 +540,30 @@ static void ShowGameOptionsMenu(void)
+@@ -185,6 +582,30 @@ static void ShowGameOptionsMenu(void)
              break;
  
          sChangedGameOptions = *gGameOptionsRef;
@@ -3785,7 +3827,7 @@ index 0680f301..533c80b9 100644
          if (gDungeonMenu.menuIndex == GAME_OPTION_DUNGEON) {
              bPress = ShowDungeonOptions();
              TrySetNewGameOptions(bPress);
-@@ -193,6 +572,7 @@ static void ShowGameOptionsMenu(void)
+@@ -193,6 +614,7 @@ static void ShowGameOptionsMenu(void)
              bPress = ShowOthersOptions();
              TrySetNewGameOptions(bPress);
          }
@@ -3793,7 +3835,7 @@ index 0680f301..533c80b9 100644
          else if (gDungeonMenu.menuIndex == GAME_OPTION_DEFAULT) {
              AskToResetToDefault();
          }
-@@ -211,7 +591,11 @@ enum {
+@@ -211,7 +633,11 @@ enum {
      OPTION_COUNT
  };
  
@@ -3805,7 +3847,7 @@ index 0680f301..533c80b9 100644
  #define OTHERS_OPTIONS_COUNT (OPTION_COUNT - DUNGEON_OPTIONS_COUNT)
  
  static bool8 ShowDungeonOptions(void)
-@@ -240,12 +624,18 @@ static bool8 ShowDungeonOptions(void)
+@@ -240,12 +666,18 @@ static bool8 ShowDungeonOptions(void)
              if (gRealInputs.repeated & DPAD_LEFT) {
                  PlayDungeonCursorSE(FALSE);
                  ChangeGameOptionLeft(gDungeonMenu.menuIndex);
@@ -3824,7 +3866,7 @@ index 0680f301..533c80b9 100644
                  dpadMoved = TRUE;
                  break;
              }
-@@ -361,6 +751,11 @@ static void AskToResetToDefault(void)
+@@ -361,6 +793,11 @@ static void AskToResetToDefault(void)
  {
      if (DisplayDungeonYesNoMessage_Async(0, gUnknown_80FEC28, FALSE) == 1) {
          InitializeGameOptions(FALSE);
@@ -3836,7 +3878,7 @@ index 0680f301..533c80b9 100644
          sub_803E13C();
      }
  }
-@@ -470,6 +865,9 @@ static void PrintOthersMenuOptions(void)
+@@ -470,6 +907,9 @@ static void PrintOthersMenuOptions(void)
      header.f3 = 0;
      gDungeonMenu.menuIndex = sOthersCursorId;
      optionsCount = (gDungeon->unk644.canRecruit) ? OTHERS_COUNT : OTHERS_COUNT - 1;
@@ -3846,7 +3888,7 @@ index 0680f301..533c80b9 100644
      gDungeonMenu.currPageEntries = optionsCount;
      gDungeonMenu.entriesPerPage = optionsCount;
      gDungeonMenu.currPage = 0;
-@@ -503,6 +901,12 @@ static void PrintOthersMenuOptions(void)
+@@ -503,6 +943,12 @@ static void PrintOthersMenuOptions(void)
          }
      }
      PrintFormattedStringOnWindow(8, GetMenuEntryYCoord(&gDungeonMenu, currOptionId), gUnknown_80FEA50, 0, '\0');
@@ -3859,7 +3901,7 @@ index 0680f301..533c80b9 100644
  
      sub_80073E0(0);
  }
-@@ -562,7 +966,7 @@ static void PrintQuickSaveMenuOptions(void)
+@@ -562,7 +1008,7 @@ static void PrintQuickSaveMenuOptions(void)
  static void PrintGameOptions(void)
  {
      s32 optionsCount;
@@ -3868,7 +3910,7 @@ index 0680f301..533c80b9 100644
      WindowHeader header;
      WindowTemplates windows = {
          .id = {
-@@ -585,7 +989,7 @@ static void PrintGameOptions(void)
+@@ -585,7 +1031,7 @@ static void PrintGameOptions(void)
      header.currId = 0;
      header.f3 = 0;
      gDungeonMenu.menuIndex = 0;
@@ -3877,7 +3919,7 @@ index 0680f301..533c80b9 100644
      gDungeonMenu.currPageEntries = optionsCount;
      gDungeonMenu.entriesPerPage = optionsCount;
      gDungeonMenu.currPage = 0;
-@@ -604,14 +1008,18 @@ static void PrintGameOptions(void)
+@@ -604,14 +1050,18 @@ static void PrintGameOptions(void)
      DungeonShowWindows(&windows, TRUE);
      sub_80137B0(&gDungeonMenu, 0);
  
@@ -3902,7 +3944,7 @@ index 0680f301..533c80b9 100644
      sub_80073E0(0);
  }
  
-@@ -654,7 +1062,11 @@ static void PrintDungeonOptions(void)
+@@ -654,7 +1104,11 @@ static void PrintDungeonOptions(void)
      ResetTouchScreenMenuInput(&gDungeonMenu.touchScreen);
      windows.id[0].width = 24;
      windows.id[0].height = windows.id[0].totalHeight = CalcEntriesTotalHeight(DUNGEON_OPTIONS_COUNT, DEFAULT_MENU_ENTRY_HEIGHT) + 2;
@@ -3914,7 +3956,7 @@ index 0680f301..533c80b9 100644
      windows.id[0].pos.x = 2;
      DungeonShowWindows(&windows, TRUE);
      sub_80137B0(&gDungeonMenu, 0);
-@@ -663,14 +1075,18 @@ static void PrintDungeonOptions(void)
+@@ -663,14 +1117,18 @@ static void PrintDungeonOptions(void)
      y[1] = GetMenuEntryYCoord(&gDungeonMenu, 1);
      y[2] = GetMenuEntryYCoord(&gDungeonMenu, 2);
      y[3] = GetMenuEntryYCoord(&gDungeonMenu, 3);
@@ -3933,7 +3975,7 @@ index 0680f301..533c80b9 100644
  
      if (sChangedGameOptions.dungeonSpeed != DUNGEON_SPEED_SLOW) {
          AddDoubleUnderScoreHighlight(0, 136, y[0] + 10, 21, 7);
-@@ -700,7 +1116,11 @@ static void PrintDungeonOptions(void)
+@@ -700,7 +1158,11 @@ static void PrintDungeonOptions(void)
          AddDoubleUnderScoreHighlight(0, 80, y[3] + 10, 16, 7);
      }
  
@@ -3945,7 +3987,7 @@ index 0680f301..533c80b9 100644
  
      sub_80073E0(0);
  }
-@@ -975,6 +1395,13 @@ static void ShowChosenHintWindow(s32 hintId)
+@@ -975,6 +1437,13 @@ static void ShowChosenHintWindow(s32 hintId)
          gDungeonMenu.leftRightArrowsPos.y = ((gWindows[0].y + 1) * 8) - 2;
          sub_80073B8(0);
          PrintFormattedStringOnWindow(16 + hintId * 8, 0, gHintsNames[hintId], 0, '\0');
@@ -3959,7 +4001,7 @@ index 0680f301..533c80b9 100644
          PrintFormattedStringOnWindow(8, 16, gHintsDescriptions[dsControls][hintId], 0, '\0');
          sub_80073E0(0);
  
-@@ -1013,3 +1440,230 @@ static void ShowChosenHintWindow(s32 hintId)
+@@ -1013,3 +1482,230 @@ static void ShowChosenHintWindow(s32 hintId)
              break;
      }
  }
@@ -5024,7 +5066,7 @@ index 60311546..1c3f273b 100644
  
              switch (GetEntityType(ent)) {
 diff --git a/src/dungeon_vram.c b/src/dungeon_vram.c
-index 99689873..dab21676 100644
+index 99689873..b07c08c2 100644
 --- a/src/dungeon_vram.c
 +++ b/src/dungeon_vram.c
 @@ -1,4 +1,10 @@
@@ -5038,7 +5080,7 @@ index 99689873..dab21676 100644
  #include "globaldata.h"
  #include "dungeon_vram.h"
  #include "structs/str_dungeon.h"
-@@ -35,6 +41,41 @@
+@@ -35,6 +41,43 @@
  #include "effect_main.h"
  #include "dungeon_mon_sprite_render.h"
  #include "dungeon_8041AD0.h"
@@ -5074,13 +5116,15 @@ index 99689873..dab21676 100644
 +            m->depth[r][c] = d;
 +        }
 +    }
++    for (r = 0; r < STEREO_LAYERS; r++) // (Graphics Options > 3D Settings)
++        m->layer[r] = (s8)(gPortConfig.stereo[r] - PORT_STEREO_ZERO);
 +    m->on = 2; // (this frame and the next: frame.c)
 +}
 +#endif
  
  // File split is correct. This technical file deals with windows, advancing frames(v-blanks) and vram / pal set-up.
  
-@@ -182,6 +223,28 @@ static void sub_803E490(u32 unused)
+@@ -182,6 +225,28 @@ static void sub_803E490(u32 unused)
          SetBG2RegOffsets(0, 0);
      }
      SetBG3RegOffsets(gDungeon->unk181e8.cameraPixelPos.x, gDungeon->unk181e8.cameraPixelPos.y - gDungeon->unk181e8.unk181FC);
@@ -5109,7 +5153,7 @@ index 99689873..dab21676 100644
      sub_806CC10();
      sub_804522C();
      sub_803F9CC();
-@@ -407,6 +470,9 @@ void sub_803E874(bool8 r10, s32 r9)
+@@ -407,6 +472,9 @@ void sub_803E874(bool8 r10, s32 r9)
          color++;
          index++;
      }
@@ -5119,7 +5163,7 @@ index 99689873..dab21676 100644
  }
  
  void BgColorCallNullsub4(void)
-@@ -544,6 +610,29 @@ static const WindowTemplates gUnknown_80F63D0 =
+@@ -544,6 +612,29 @@ static const WindowTemplates gUnknown_80F63D0 =
      }
  };
  
@@ -5149,7 +5193,7 @@ index 99689873..dab21676 100644
  // kind==8 uses the `name` param.
  void sub_803EAF0(u32 kind, u8 *name)
  {
-@@ -624,7 +713,11 @@ void sub_803EAF0(u32 kind, u8 *name)
+@@ -624,7 +715,11 @@ void sub_803EAF0(u32 kind, u8 *name)
              }
  
              ResetUnusedInputStruct();
@@ -5161,7 +5205,7 @@ index 99689873..dab21676 100644
              break;
          }
          case 10: {
-@@ -730,7 +823,11 @@ static void sub_803EDF0(void)
+@@ -730,7 +825,11 @@ static void sub_803EDF0(void)
      y2 = (gDungeon->unk181e8.cameraPixelPos.y + 24);
      y = y1 - y2;
  
