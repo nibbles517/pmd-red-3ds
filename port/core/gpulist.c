@@ -557,9 +557,10 @@ PortStereoMap gPortStereo;
 
 // Each layer's depth (l->stereo.layer, Game Options > 3D Settings): out of
 // the screen (positive) or into it, in half pixels each eye's picture moves
-// at the slider's top. As first set: the floor at the screen, walls standing
-// out of it, water and lava a little below it, the dungeon's sprites a little
-// out, the windows and menus furthest out (in front of everything they cover)
+// at the slider's top. As first set (options.c): the floor a little into the
+// screen, walls standing out of it, water and lava further in, the dungeon's
+// sprites at the screen, the windows and menus furthest out (in front of
+// everything they cover)
 
 static inline int Shift(int layer, int eye, float strength)
 {

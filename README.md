@@ -37,8 +37,8 @@ it back.
 - Uses the second screen.
 - Wider views for the 3DS's screens, scaling options, and the GPU drawing the game.
 - Three save files (Game Options > Change Current Save Data).
-- 3D in dungeons (GPU Drawing on, the 3D slider up): walls, Pokémon and
-  menus stand out of the floor. Each layer's depth is set in dungeons, in
+- 3D in dungeons (GPU Drawing on, the 3D slider up): walls and menus stand
+  out of the floor, water and lava sit below it. Each layer's depth is set in dungeons, in
   Others > Game Options > Graphics Options > 3D Settings. Elsewhere the top
   screen stays 2D.
 - Music Options: the DS version's music and sound effects from your own dump of

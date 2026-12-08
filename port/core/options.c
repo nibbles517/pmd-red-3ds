@@ -32,7 +32,7 @@ static const char *const sCheatNames[PORT_CHEATS] = {
 static const char *const sCheatExp[CHEAT_EXP_MAX + 1] = { "Off", "0x", "2x", "4x", "8x", "16x", "32x", "64x", "128x" };
 static bool8 sRunOptionsPending;
 
-static const s8 sStereoDefaults[5] = { 0, 6, -2, 3, 7 }; // (port_view.h STEREO_LAYER_*)
+static const s8 sStereoDefaults[5] = { -2, 2, -4, 0, 6 }; // (port_view.h STEREO_LAYER_*)
 static void IniLoad(const char *text, uint32_t len);
 static bool8 IniSave(void);
 
@@ -67,8 +67,8 @@ static void SetDefaultConfig(void)
     // Layout Options (in dungeons)
     gPortConfig.layoutSubScreen = PORT_SUB_LAYOUT_BLUE;
     gPortConfig.layoutInfo = 1; // Additional Info: On
-    // 3D Settings: floor at the screen, walls out of it, water and lava a
-    // little below, sprites a little out, windows furthest out
+    // 3D Settings: the floor a little into the screen, walls out of it,
+    // water and lava further in, sprites at the screen, windows furthest out
     for (int i = 0; i < 5; i++)
         gPortConfig.stereo[i] = (u8)(PORT_STEREO_ZERO + sStereoDefaults[i]);
 }
