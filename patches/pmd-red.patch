@@ -362,12 +362,17 @@ index 00000000..d576cc98
 +#endif
 diff --git a/include/port_new_run.h b/include/port_new_run.h
 new file mode 100644
-index 00000000..5614a1a7
+index 00000000..34b24d92
 --- /dev/null
 +++ b/include/port_new_run.h
-@@ -0,0 +1,85 @@
+@@ -0,0 +1,90 @@
 +#ifndef GUARD_PORT_NEW_RUN_H
 +#define GUARD_PORT_NEW_RUN_H
++
++// For testing only: 1 puts Boss 9 (unused in the game) in the dungeon list,
++// south of the team base, its floors' Pokémon by Pokédex number
++// (code_80A26CC.c, rescue_scenario.c, dungeon_floor_spawns.c); 0 in releases
++#define PORT_BOSS9_TEST 0
 +
 +// 3DS port: the run options, chosen once after New Game (src/port_new_run.c).
 +#define PORT_RUN_OPTIONS 8
@@ -854,14 +859,17 @@ index cf978c03..c1f5de60 100644
      }
  }
 diff --git a/src/code_80A26CC.c b/src/code_80A26CC.c
-index 73774a91..4768d91c 100644
+index 73774a91..c463043b 100644
 --- a/src/code_80A26CC.c
 +++ b/src/code_80A26CC.c
-@@ -1063,15 +1063,36 @@ static const s16 sRescueToScriptDungeonIdTable[RESCUE_DUNGEON_COUNT] = {
+@@ -1063,15 +1063,39 @@ static const s16 sRescueToScriptDungeonIdTable[RESCUE_DUNGEON_COUNT] = {
      [RESCUE_DUNGEON_FANTASY_STRAIT]     = SCRIPT_DUNGEON_FANTASY_STRAIT,
  };
  
 +#ifdef PLATFORM_3DS
++#include "port_new_run.h"
++#endif
++#if defined(PLATFORM_3DS) && PORT_BOSS9_TEST
 +// 3DS port, for testing: the dungeon list's unused slot (the Dummy, after Sky
 +// Tower) is Boss 9, always there (dungeon_floor_spawns.c: its floors)
 +static const DungeonInfo sPortBoss9Info = {
@@ -881,7 +889,7 @@ index 73774a91..4768d91c 100644
  const DungeonInfo *GetScriptDungeonInfo(s32 scriptDungeon_)
  {
      s32 scriptDungeon = (s16)scriptDungeon_;
-+#ifdef PLATFORM_3DS
++#if defined(PLATFORM_3DS) && PORT_BOSS9_TEST
 +    if (scriptDungeon == SCRIPT_DUNGEON_DUMMY)
 +        return &sPortBoss9Info;
 +#endif
@@ -895,11 +903,11 @@ index 73774a91..4768d91c 100644
  }
  
  UNUSED static s16 sub_80A2644(u32 index)
-@@ -1200,6 +1221,10 @@ bool8 IsRescueDungeonAvailable(s16 _rescueDungeonId)
+@@ -1200,6 +1224,10 @@ bool8 IsRescueDungeonAvailable(s16 _rescueDungeonId)
          return FALSE;
      if (CheckQuest(QUEST_UNK5))
          return FALSE;
-+#ifdef PLATFORM_3DS
++#if defined(PLATFORM_3DS) && PORT_BOSS9_TEST
 +    if (rescueDungeonId == RESCUE_DUNGEON_DUMMY) // (Boss 9, for testing: always)
 +        return TRUE;
 +#endif
@@ -2302,7 +2310,7 @@ index e8c2000a..73246781 100644
      if (var_24 || unkTile != NULL)
          DungeonWaitFrames_Async(0xA, 0x18);
 diff --git a/src/dungeon_floor_spawns.c b/src/dungeon_floor_spawns.c
-index 4506e559..df3ba549 100644
+index 4506e559..ae485122 100644
 --- a/src/dungeon_floor_spawns.c
 +++ b/src/dungeon_floor_spawns.c
 @@ -18,9 +18,89 @@
@@ -2315,7 +2323,7 @@ index 4506e559..df3ba549 100644
  #include "dungeon_config.h"
  #include "structs/dungeon_mapparam.h"
  
-+#ifdef PLATFORM_3DS
++#if defined(PLATFORM_3DS) && PORT_BOSS9_TEST
 +// 3DS port, for testing: Boss 9 (unused in the game; picked south of the team
 +// base: code_80A26CC.c) has on floor N the Pokédex's Pokémon 10N-9 to 10N
 +// (each 10%, level 10) and sPortBoss9Items (each about 4%), as densely as the
@@ -2399,7 +2407,7 @@ index 4506e559..df3ba549 100644
          }
      }
  
-+#ifdef PLATFORM_3DS
++#if defined(PLATFORM_3DS) && PORT_BOSS9_TEST
 +    if (gDungeon->unk644.dungeonLocation.id == DUNGEON_BOSS_9)
 +        PortBoss9TestFloor(gDungeon->unk644.dungeonLocation.floor);
 +#endif
@@ -12710,7 +12718,7 @@ index e6872a26..c6368b99 100644
  
      REG_IME = 0;
 diff --git a/src/rescue_scenario.c b/src/rescue_scenario.c
-index 8c6dc0c5..0bdaa609 100644
+index 8c6dc0c5..8684e080 100644
 --- a/src/rescue_scenario.c
 +++ b/src/rescue_scenario.c
 @@ -1,6 +1,7 @@
@@ -12721,11 +12729,17 @@ index 8c6dc0c5..0bdaa609 100644
  #include "dungeon_info.h"
  #include "event_flag.h"
  #include "exclusive_pokemon.h"
-@@ -176,6 +177,10 @@ UNUSED static const u8 *UnusedGetRescueDungeonName(s16 index)
+@@ -174,8 +175,16 @@ UNUSED static const u8 *UnusedGetRescueDungeonName(s16 index)
+     }
+ }
  
++#ifdef PLATFORM_3DS
++#include "port_new_run.h"
++#endif
++
  const u8 *GetRescueDungeonName(s16 rescueDungeonId)
  {
-+#ifdef PLATFORM_3DS
++#if defined(PLATFORM_3DS) && PORT_BOSS9_TEST
 +    if (rescueDungeonId == RESCUE_DUNGEON_DUMMY) // (Boss 9, for testing: code_80A26CC.c)
 +        return GetDungeonName1(DUNGEON_BOSS_9);
 +#endif
