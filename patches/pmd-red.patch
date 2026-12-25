@@ -1003,18 +1003,19 @@ index 55f3b5f3..4bfc40f9 100644
  ALIGNED(4) static const u8 sGreen[] = _("Green");
 diff --git a/src/data/port_cutscene_spawns.h b/src/data/port_cutscene_spawns.h
 new file mode 100644
-index 00000000..2d128a8c
+index 00000000..30855fb8
 --- /dev/null
 +++ b/src/data/port_cutscene_spawns.h
-@@ -0,0 +1,85 @@
+@@ -0,0 +1,94 @@
 +// 3DS port: where story scenes' Pokémon start, moved for the wider sizes so
 +// they come in from off the screen instead of appearing on it (they walk to
 +// the same places after: scripts walk to points on the map). Pixels, + right
 +// and down; x for Fit and 3DS sizes each, y for both (DS and GBA: as the game).
 +// Applied when a scene's Pokémon are placed (ground_lives.c).
 +//   walkIn: for one whose script moves it away and walks it back by so much
-+//   (a jump by 0x59, then WALK_RELATIVE): that first walk goes as much
-+//   further, so it still ends where it did.
++//   (a jump by 0x59, then WALK_RELATIVE), or walks it in a direction for so
++//   many frames (op 0x89): that first walk goes as much further, so it still
++//   ends where it did.
 +//   map, group, sector: the scene's (its station: ground_data_*_station.h,
 +//   s_gs<map>_g<group>_s<sector>_lives); index: its place in that list.
 +// The team base is one map per partner and upgrade (MAP_TEAM_BASE_EEVEE_FINAL
@@ -1048,8 +1049,13 @@ index 00000000..2d128a8c
 +    // EVENT_M01E02A_L006 (Thunderwave Cave's end): the hero and the partner
 +    { MAP_THUNDERWAVE_CAVE_END, 1, 0, 0, 0, 0, 24, FALSE },
 +    { MAP_THUNDERWAVE_CAVE_END, 1, 0, 1, 0, 0, 24, FALSE },
++    // EVENT_M01E02B_L001 (team base, after the Mailbox is empty): the partner
++    // comes up from further down (the view is lower here: the hero is by the Mailbox)
++    { MAP_TEAM_BASE, 25, 0, 1, 0, 0, 48, FALSE },
 +    // EVENT_M01E02B_L004B (team base): the partner
 +    { MAP_TEAM_BASE, 26, 0, 1, 0, 0, 24, TRUE },
++    // EVENT_M01E03A_L002 (team base, the morning after EVENT_M01E03A_L001): the partner comes up from further down
++    { MAP_TEAM_BASE, 29, 0, 1, 0, 0, 24, FALSE },
 +    // EVENT_M01E03A_L005 (team base, Team Meanies visit): Gengar, Ekans and
 +    // Medicham come up from further down; Pelipper starts off the right
 +    { MAP_TEAM_BASE, 30, 0, 2, 0, 0, 128, FALSE },
@@ -1057,11 +1063,12 @@ index 00000000..2d128a8c
 +    { MAP_TEAM_BASE, 30, 0, 4, 0, 0, 128, FALSE },
 +    { MAP_TEAM_BASE, 30, 0, 5, 136, 176, 0, FALSE },
 +    // EVENT_M01E03A_L007 (team base, Team Meanies again): the partner, and
-+    // Gengar, Ekans and Medicham, come up from further down
++    // Gengar, Ekans and Medicham, come up from further down (the three walk
++    // up for so many frames: walkIn, or they'd stop off the screen)
 +    { MAP_TEAM_BASE, 31, 0, 1, 0, 0, 128, FALSE },
-+    { MAP_TEAM_BASE, 31, 0, 2, 0, 0, 128, FALSE },
-+    { MAP_TEAM_BASE, 31, 0, 3, 0, 0, 128, FALSE },
-+    { MAP_TEAM_BASE, 31, 0, 4, 0, 0, 128, FALSE },
++    { MAP_TEAM_BASE, 31, 0, 2, 0, 0, 128, TRUE },
++    { MAP_TEAM_BASE, 31, 0, 3, 0, 0, 128, TRUE },
++    { MAP_TEAM_BASE, 31, 0, 4, 0, 0, 128, TRUE },
 +    // EVENT_M01E03A_L011 (Sinister Woods' end): Metapod comes down from further up
 +    { MAP_SINISTER_WOODS_END, 1, 0, 2, 0, 0, -120, FALSE },
 +    // EVENT_M01E04A_L002 (team base): the partner, then Jumpluff, come up from further down
@@ -1080,6 +1087,8 @@ index 00000000..2d128a8c
 +    // EVENT_M01E01A_L003 (Tiny Woods, after rescuing Caterpie): Butterfree and Caterpie leave to the right
 +    { MAP_TINY_WOODS_ENTRY, 14, 48, 64, 0 },
 +    { MAP_TINY_WOODS_ENTRY, 15, 48, 64, 0 },
++    // EVENT_M01E02B_L008 (team base, the Magnemite thank the team): they leave downwards
++    { MAP_TEAM_BASE, 24, 0, 0, 64 },
 +    // The team base: where Pelipper flies off to after bringing mail (every such scene)
 +    { MAP_TEAM_BASE, 4, -96, -128, 0 },
 +    // EVENT_M01E02A_L006 (Thunderwave Cave's entrance): the Magnemite leave downwards
@@ -5900,7 +5909,7 @@ index 6419cd6d..003f6826 100644
      return ptr->ret;
  }
 diff --git a/src/ground_lives.c b/src/ground_lives.c
-index d4a101ff..3af26278 100644
+index d4a101ff..863c51c8 100644
 --- a/src/ground_lives.c
 +++ b/src/ground_lives.c
 @@ -1,4 +1,7 @@
@@ -5949,7 +5958,7 @@ index d4a101ff..3af26278 100644
  }
  
  void GroundLives_Cancel(s32 scriptID, s32 sector)
-@@ -674,6 +699,73 @@ s32 sub_80A7DDC(s16 *a0, s16 *speciesDst)
+@@ -674,6 +699,99 @@ s32 sub_80A7DDC(s16 *a0, s16 *speciesDst)
      return ret;
  }
  
@@ -6004,6 +6013,32 @@ index d4a101ff..3af26278 100644
 +    }
 +}
 +
++// ground_script.c, a walk of `parent` in direction `dir` at `speed` (24.8
++// pixels a frame) for *frames frames (op 0x89): as many more frames as its
++// start was moved that way (sPortSpawnNudges' walkIn), the first time
++void Port_LivesWalkDirected(void *parent, s32 dir, s32 speed, s16 *frames)
++{
++    struct GroundLive *lives = parent;
++    s32 id, dist;
++    PixelPos owed;
++
++    if (gGroundLives == NULL || lives < &gGroundLives->array[0] || lives >= &gGroundLives->array[UNK_3001B84_ARR_COUNT])
++        return;
++    id = lives - &gGroundLives->array[0];
++    owed = sPortWalkOwed[id];
++    switch (dir & 7) {
++        case DIRECTION_SOUTH: dist = owed.x == 0 ? owed.y : 0; break;
++        case DIRECTION_NORTH: dist = owed.x == 0 ? -owed.y : 0; break;
++        case DIRECTION_EAST: dist = owed.y == 0 ? owed.x : 0; break;
++        case DIRECTION_WEST: dist = owed.y == 0 ? -owed.x : 0; break;
++        default: dist = 0; break;
++    }
++    if (dist <= 0 || speed <= 0)
++        return;
++    *frames += dist / speed;
++    sPortWalkOwed[id].x = sPortWalkOwed[id].y = 0;
++}
++
 +// ground_script.c, a relative walk (WALK_RELATIVE) of `parent` to *to: as much
 +// further as its start was moved (sPortSpawnNudges' walkIn), the first time
 +void Port_LivesWalkRelative(void *parent, PixelPos *to)
@@ -6023,7 +6058,7 @@ index d4a101ff..3af26278 100644
  static s32 GroundLives_Add(s32 id_, const GroundLivesData *ptr, s32 group_, s32 sector_)
  {
      s32 id = (s16) id_;
-@@ -792,6 +884,9 @@ static s32 GroundLives_Add(s32 id_, const GroundLivesData *ptr, s32 group_, s32
+@@ -792,6 +910,9 @@ static s32 GroundLives_Add(s32 id_, const GroundLivesData *ptr, s32 group_, s32
      livesPtr->unk14.y = livesPtr->unkC.y / 2;
      livesPtr->unk1C = ptr->unk1;
      SetUnkInGroundEvent(&ptr->pos, &livesPtr->unk20);
@@ -6033,7 +6068,7 @@ index d4a101ff..3af26278 100644
      if (var24) {
          struct GroundLivesMeta_Sub1 *metaPtr;
  
-@@ -822,6 +917,10 @@ static s32 GroundLives_Add(s32 id_, const GroundLivesData *ptr, s32 group_, s32
+@@ -822,6 +943,10 @@ static s32 GroundLives_Add(s32 id_, const GroundLivesData *ptr, s32 group_, s32
      }
  
      GetCurrentDungeonBounds(&livesPtr->unk28, &livesPtr->unk30);
@@ -6044,7 +6079,7 @@ index d4a101ff..3af26278 100644
      if (var24) {
          livesPtr->direction2 = -1;
          livesPtr->unk15E = 0x300;
-@@ -830,6 +929,13 @@ static s32 GroundLives_Add(s32 id_, const GroundLivesData *ptr, s32 group_, s32
+@@ -830,6 +955,13 @@ static s32 GroundLives_Add(s32 id_, const GroundLivesData *ptr, s32 group_, s32
          livesPtr->unk168 = 0x807;
          livesPtr->directionRelated = TRUE;
          livesPtr->unk16A = 0;
@@ -6058,7 +6093,7 @@ index d4a101ff..3af26278 100644
          sub_80A7428(&livesPtr->unk170, livesPtr->unk2, livesPtr->speciesId, livesPtr->flags);
      }
  
-@@ -1603,13 +1709,20 @@ static s32 sub_80A9488(struct GroundLive *livesPtr, PixelPos *posArg1, PixelPos
+@@ -1603,13 +1735,20 @@ static s32 sub_80A9488(struct GroundLive *livesPtr, PixelPos *posArg1, PixelPos
      PixelPos posTemp = {((posArg2->x - 1) / 2048), ((posArg2->y - 1) / 2048)};
      PixelPos pixPos2 = {(posTemp.x- pixPos1.x) + 1, (posTemp.y -pixPos1.y) + 1};
  
@@ -6086,7 +6121,7 @@ index d4a101ff..3af26278 100644
      }
      if (livesPtr->flags & 4) {
          if ((s16) GetLivesCollision_80A92A0(livesPtr->id, 4, posArg1, posArg2) >= 0)
-@@ -1633,13 +1746,20 @@ static s32 sub_80A95AC(struct GroundLive *livesPtr, PixelPos *posArg1, PixelPos
+@@ -1633,13 +1772,20 @@ static s32 sub_80A95AC(struct GroundLive *livesPtr, PixelPos *posArg1, PixelPos
      PixelPos posTemp = {((posArg2->x - 1) / 2048), ((posArg2->y - 1) / 2048)};
      PixelPos pixPos2 = {(posTemp.x- pixPos1.x) + 1, (posTemp.y -pixPos1.y) + 1};
  
@@ -6423,7 +6458,7 @@ index 965cbc4d..808ccb28 100644
                  objectPtr->directionRelated = 0;
                  sub_80A6EFC(&objectPtr->unk144,objectPtr->unk13E & 0x1F00,(s8)objectPtr->unk13E);
 diff --git a/src/ground_script.c b/src/ground_script.c
-index 87431714..5c628a92 100644
+index 87431714..e4895451 100644
 --- a/src/ground_script.c
 +++ b/src/ground_script.c
 @@ -1,4 +1,7 @@
@@ -6434,19 +6469,20 @@ index 87431714..5c628a92 100644
  #include "globaldata.h"
  #include "ground_script.h"
  #include "constants/dungeon.h"
-@@ -114,6 +117,11 @@ static const ScriptCommand gUnknown_81164E4[] = {
+@@ -114,6 +117,12 @@ static const ScriptCommand gUnknown_81164E4[] = {
  };
  
  static s32 ExecuteScriptCommand(Action *action);
 +#ifdef PLATFORM_3DS
 +void Port_LivesWalkRelative(void *parent, PixelPos *to);
++void Port_LivesWalkDirected(void *parent, s32 dir, s32 speed, s16 *frames);
 +void Port_LivesUnbound(void *parent);
 +extern bool8 gPortLinkNudged;
 +#endif
  static const ScriptCommand *FindLabel(Action *action, s32 labelNum);
  static u32 GroundScriptModifyBGM(u16 bgm);
  static const ScriptCommand *ResolveJump(Action *action, s32 r1);
-@@ -2396,6 +2404,9 @@ static s32 ExecuteScriptCommand(Action *action)
+@@ -2396,6 +2405,9 @@ static s32 ExecuteScriptCommand(Action *action)
                  action->callbacks->getHitboxCenter(action->parentObject, &pos);
                  scriptData->pos2.x = pos.x + (curCmd.arg1 << 8);
                  scriptData->pos2.y = pos.y + (curCmd.arg2 << 8);
@@ -6456,7 +6492,7 @@ index 87431714..5c628a92 100644
                  scriptData->unk30 = curCmd.argShort;
                  scriptData->unk2A = -1;
                  return ESC_RET_02;
-@@ -2404,6 +2415,10 @@ static s32 ExecuteScriptCommand(Action *action)
+@@ -2404,6 +2416,10 @@ static s32 ExecuteScriptCommand(Action *action)
              case CMD_BYTE_6B: {
                  action->callbacks->getHitboxCenter(action->parentObject, &scriptData->pos2);
                  GroundLink_GetPos((s16)curCmd.arg1, &scriptData->pos2);
@@ -6467,7 +6503,7 @@ index 87431714..5c628a92 100644
                  scriptData->unk30 = curCmd.argShort;
                  scriptData->unk2A = -1;
                  return ESC_RET_02;
-@@ -2412,6 +2427,10 @@ static s32 ExecuteScriptCommand(Action *action)
+@@ -2412,6 +2428,10 @@ static s32 ExecuteScriptCommand(Action *action)
              case CMD_BYTE_6C: {
                  action->callbacks->getHitboxCenter(action->parentObject, &scriptData->pos2);
                  GroundLink_GetPos((s16)curCmd.arg1, &scriptData->pos2);
@@ -6478,7 +6514,7 @@ index 87431714..5c628a92 100644
                  scriptData->unk30 = curCmd.argShort;
                  scriptData->unk2A = (u8)curCmd.argByte;
                  return ESC_RET_02;
-@@ -2420,6 +2439,10 @@ static s32 ExecuteScriptCommand(Action *action)
+@@ -2420,6 +2440,10 @@ static s32 ExecuteScriptCommand(Action *action)
              case CMD_BYTE_6D: {
                  action->callbacks->getHitboxCenter(action->parentObject, &scriptData->pos2);
                  GroundLink_GetPos((s16)curCmd.arg1, &scriptData->pos2);
@@ -6489,7 +6525,7 @@ index 87431714..5c628a92 100644
                  scriptData->unk30 = curCmd.argShort;
                  scriptData->unk2A = OtherRandInt((u8)curCmd.argByte);
                  return ESC_RET_02;
-@@ -2508,6 +2531,10 @@ static s32 ExecuteScriptCommand(Action *action)
+@@ -2508,6 +2532,10 @@ static s32 ExecuteScriptCommand(Action *action)
                  action->callbacks->getHitboxCenter(action->parentObject, &scriptData->pos1);
                  scriptData->pos2 = scriptData->pos1;
                  GroundLink_GetPos((s16)curCmd.arg1, &scriptData->pos2);
@@ -6500,7 +6536,17 @@ index 87431714..5c628a92 100644
                  if (curCmd.op == CMD_BYTE_80 || curCmd.op == CMD_BYTE_86) {
                      scriptData->unk2A = HYPOT;
                      if (scriptData->unk2A <= 0)
-@@ -3504,6 +3531,9 @@ static s32 sub_80A14E8(Action *action, u8 idx, u32 r2, s32 r3)
+@@ -2566,6 +2594,9 @@ static s32 ExecuteScriptCommand(Action *action)
+                 action->callbacks->setDirection(action->parentObject, (s8) curCmd.arg1);
+                 scriptData->unk30 = curCmd.argShort;
+                 scriptData->unk2A = (u8)curCmd.argByte;
++#ifdef PLATFORM_3DS
++                Port_LivesWalkDirected(action->parentObject, (s8)curCmd.arg1, curCmd.argShort, &scriptData->unk2A); // (ground_lives.c)
++#endif
+                 return ESC_RET_02;
+             }
+             case CMD_BYTE_8A: { // CMD_UNK_8A
+@@ -3504,6 +3535,9 @@ static s32 sub_80A14E8(Action *action, u8 idx, u32 r2, s32 r3)
                  s32 index;
  
                  ConvertStoryMonToPokemon(&magnemiteMon, &magnemiteData);
@@ -6510,7 +6556,7 @@ index 87431714..5c628a92 100644
                  recruitPtr = TryAddPokemonToRecruited(&magnemiteMon);
                  if (recruitPtr == NULL)
                      return 1;
-@@ -3538,6 +3568,9 @@ static s32 sub_80A14E8(Action *action, u8 idx, u32 r2, s32 r3)
+@@ -3538,6 +3572,9 @@ static s32 sub_80A14E8(Action *action, u8 idx, u32 r2, s32 r3)
                  Pokemon absolMon;
  
                  ConvertStoryMonToPokemon(&absolMon, &absolData);
@@ -6520,7 +6566,7 @@ index 87431714..5c628a92 100644
                  recruitPtr = TryAddPokemonToRecruited(&absolMon);
                  if (recruitPtr == NULL)
                      return 1;
-@@ -3584,6 +3617,9 @@ static s32 sub_80A14E8(Action *action, u8 idx, u32 r2, s32 r3)
+@@ -3584,6 +3621,9 @@ static s32 sub_80A14E8(Action *action, u8 idx, u32 r2, s32 r3)
                  Pokemon smeargleMon;
  
                  ConvertStoryMonToPokemon(&smeargleMon, &smeargleData);
@@ -6530,7 +6576,7 @@ index 87431714..5c628a92 100644
                  recruitPtr = TryAddPokemonToRecruited(&smeargleMon);
                  if (!recruitPtr)
                      return 1;
-@@ -3661,6 +3697,9 @@ static s32 sub_80A14E8(Action *action, u8 idx, u32 r2, s32 r3)
+@@ -3661,6 +3701,9 @@ static s32 sub_80A14E8(Action *action, u8 idx, u32 r2, s32 r3)
                  Pokemon latiosMon;
  
                  ConvertStoryMonToPokemon(&latiosMon, &latiosData);
@@ -6540,7 +6586,7 @@ index 87431714..5c628a92 100644
                  recruitPtr = TryAddPokemonToRecruited(&latiosMon);
                  if (recruitPtr == NULL)
                      return 1;
-@@ -3695,6 +3734,9 @@ static s32 sub_80A14E8(Action *action, u8 idx, u32 r2, s32 r3)
+@@ -3695,6 +3738,9 @@ static s32 sub_80A14E8(Action *action, u8 idx, u32 r2, s32 r3)
                  Pokemon latiasMon;
  
                  ConvertStoryMonToPokemon(&latiasMon, &latiasData);
@@ -6550,7 +6596,7 @@ index 87431714..5c628a92 100644
                  recruitPtr = TryAddPokemonToRecruited(&latiasMon);
                  if (recruitPtr == NULL)
                      return 1;
-@@ -3891,6 +3933,9 @@ static s32 sub_80A14E8(Action *action, u8 idx, u32 r2, s32 r3)
+@@ -3891,6 +3937,9 @@ static s32 sub_80A14E8(Action *action, u8 idx, u32 r2, s32 r3)
              Pokemon gardevoirMon;
  
              ConvertStoryMonToPokemon(&gardevoirMon, &gardevoirData);
