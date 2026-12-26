@@ -1003,10 +1003,10 @@ index 55f3b5f3..4bfc40f9 100644
  ALIGNED(4) static const u8 sGreen[] = _("Green");
 diff --git a/src/data/port_cutscene_spawns.h b/src/data/port_cutscene_spawns.h
 new file mode 100644
-index 00000000..30855fb8
+index 00000000..4115c5f7
 --- /dev/null
 +++ b/src/data/port_cutscene_spawns.h
-@@ -0,0 +1,94 @@
+@@ -0,0 +1,126 @@
 +// 3DS port: where story scenes' Pokémon start, moved for the wider sizes so
 +// they come in from off the screen instead of appearing on it (they walk to
 +// the same places after: scripts walk to points on the map). Pixels, + right
@@ -1074,6 +1074,38 @@ index 00000000..30855fb8
 +    // EVENT_M01E04A_L002 (team base): the partner, then Jumpluff, come up from further down
 +    { MAP_TEAM_BASE, 35, 1, 0, 0, 0, 128, FALSE },
 +    { MAP_TEAM_BASE, 35, 2, 0, 0, 0, 128, FALSE },
++    // EVENT_M01E04A_L006 (Silent Chasm's end): Jumpluff comes down from further up
++    { MAP_SILENT_CHASM_END, 1, 0, 4, 0, 0, -24, TRUE },
++    // ... then (team base): Alakazam, Charizard and Tyranitar come in from further right
++    { MAP_TEAM_BASE, 39, 0, 4, 56, 88, 0, TRUE },
++    { MAP_TEAM_BASE, 39, 0, 5, 56, 88, 0, TRUE },
++    { MAP_TEAM_BASE, 39, 0, 6, 56, 88, 0, TRUE },
++    // EVENT_M01E04B_L003 and L005 (Mt. Thunder's entrance): the hero and the partner
++    { MAP_MT_THUNDER_ENTRY, 1, 0, 0, 0, 0, 24, FALSE },
++    { MAP_MT_THUNDER_ENTRY, 1, 0, 1, 0, 0, 24, FALSE },
++    { MAP_MT_THUNDER_ENTRY, 2, 0, 0, 0, 0, 24, FALSE },
++    { MAP_MT_THUNDER_ENTRY, 2, 0, 1, 0, 0, 24, FALSE },
++    // EVENT_M01E04B_L007 (Mt. Thunder's peak): Alakazam's team comes up from further down
++    { MAP_MT_THUNDER_END, 1, 0, 5, 0, 0, 24, TRUE },
++    { MAP_MT_THUNDER_END, 1, 0, 6, 0, 0, 24, TRUE },
++    { MAP_MT_THUNDER_END, 1, 0, 7, 0, 0, 24, TRUE },
++};
++
++// ... and walks in a direction for so many frames (op 0x89: its frame count
++// here) that leave the screen in the GBA's size but not the wider ones: they
++// go so many pixels further (the scene waits for them a moment longer).
++static const struct PortWalkMore {
++    s16 map;
++    s8 group, sector, index;
++    u8 frames;
++    s16 more;
++} sPortWalkMores[] = {
++    // EVENT_M01E04B_L007 (Mt. Thunder's peak): the hero, the partner and
++    // the two Pokémon with them leave downwards before Charizard speaks
++    { MAP_MT_THUNDER_END, 1, 0, 0, 0xb8, 64 },
++    { MAP_MT_THUNDER_END, 1, 0, 1, 0x90, 64 },
++    { MAP_MT_THUNDER_END, 1, 0, 2, 0x90, 64 },
++    { MAP_MT_THUNDER_END, 1, 0, 3, 0x90, 64 },
 +};
 +
 +// ... and points on the map scenes walk Pokémon to (s_gs<map>_links), moved
@@ -5909,7 +5941,7 @@ index 6419cd6d..003f6826 100644
      return ptr->ret;
  }
 diff --git a/src/ground_lives.c b/src/ground_lives.c
-index d4a101ff..863c51c8 100644
+index d4a101ff..8c984232 100644
 --- a/src/ground_lives.c
 +++ b/src/ground_lives.c
 @@ -1,4 +1,7 @@
@@ -5920,7 +5952,7 @@ index d4a101ff..863c51c8 100644
  #include "globaldata.h"
  #include "ground_lives.h"
  #include "ground_script.h"
-@@ -17,6 +20,19 @@
+@@ -17,6 +20,22 @@
  #include "direction_util.h"
  #include "friend_area_dialogue.h"
  #include "ground_lives_helper.h"
@@ -5936,11 +5968,14 @@ index d4a101ff..863c51c8 100644
 +static PixelPos sPortWalkOwed[0x18]; // (UNK_3001B84_ARR_COUNT, below)
 +// (whether it was moved out of the map's bounds to start, by sPortSpawnNudges)
 +static bool8 sPortUnbound[0x18];
++// (which scene's Pokémon each one is: its map, group, sector and place in the
++// list; group -1: none of them; for sPortWalkMores)
++static struct { s16 map; s8 group, sector, index; } sPortLiveKey[0x18];
 +#endif
  #include "ground_sprite_monster.h"
  #include "ground_object.h"
  #include "ground_map.h"
-@@ -275,8 +291,17 @@ void GroundLives_Select(s32 mapID, s32 group, s32 sector)
+@@ -275,8 +294,17 @@ void GroundLives_Select(s32 mapID, s32 group, s32 sector)
      livesData = sectorPtr->lives;
  
      size = sectorPtr->nLives;
@@ -5958,7 +5993,7 @@ index d4a101ff..863c51c8 100644
  }
  
  void GroundLives_Cancel(s32 scriptID, s32 sector)
-@@ -674,6 +699,99 @@ s32 sub_80A7DDC(s16 *a0, s16 *speciesDst)
+@@ -674,6 +702,113 @@ s32 sub_80A7DDC(s16 *a0, s16 *speciesDst)
      return ret;
  }
  
@@ -5969,8 +6004,13 @@ index d4a101ff..863c51c8 100644
 +
 +    sPortWalkOwed[id].x = sPortWalkOwed[id].y = 0;
 +    sPortUnbound[id] = FALSE;
++    sPortLiveKey[id].group = -1;
 +    if (sPortAddIndex < 0 || (size != PORT_SIZE_FIT && size != PORT_SIZE_3DS))
 +        return;
++    sPortLiveKey[id].map = PortSceneMap(sPortAddMap);
++    sPortLiveKey[id].group = group;
++    sPortLiveKey[id].sector = sector;
++    sPortLiveKey[id].index = sPortAddIndex;
 +    for (i = 0; i < (s32)ARRAY_COUNT(sPortSpawnNudges); i++) {
 +        const struct PortSpawnNudge *n = &sPortSpawnNudges[i];
 +        if (n->map == PortSceneMap(sPortAddMap) && n->group == group && n->sector == sector && n->index == sPortAddIndex) {
@@ -6025,6 +6065,15 @@ index d4a101ff..863c51c8 100644
 +    if (gGroundLives == NULL || lives < &gGroundLives->array[0] || lives >= &gGroundLives->array[UNK_3001B84_ARR_COUNT])
 +        return;
 +    id = lives - &gGroundLives->array[0];
++    if (sPortLiveKey[id].group >= 0 && speed > 0) { // (sPortWalkMores)
++        s32 i;
++        for (i = 0; i < (s32)ARRAY_COUNT(sPortWalkMores); i++) {
++            const struct PortWalkMore *m = &sPortWalkMores[i];
++            if (m->map == sPortLiveKey[id].map && m->group == sPortLiveKey[id].group && m->sector == sPortLiveKey[id].sector
++                && m->index == sPortLiveKey[id].index && m->frames == *frames)
++                *frames += (m->more << 8) / speed;
++        }
++    }
 +    owed = sPortWalkOwed[id];
 +    switch (dir & 7) {
 +        case DIRECTION_SOUTH: dist = owed.x == 0 ? owed.y : 0; break;
@@ -6058,7 +6107,7 @@ index d4a101ff..863c51c8 100644
  static s32 GroundLives_Add(s32 id_, const GroundLivesData *ptr, s32 group_, s32 sector_)
  {
      s32 id = (s16) id_;
-@@ -792,6 +910,9 @@ static s32 GroundLives_Add(s32 id_, const GroundLivesData *ptr, s32 group_, s32
+@@ -792,6 +927,9 @@ static s32 GroundLives_Add(s32 id_, const GroundLivesData *ptr, s32 group_, s32
      livesPtr->unk14.y = livesPtr->unkC.y / 2;
      livesPtr->unk1C = ptr->unk1;
      SetUnkInGroundEvent(&ptr->pos, &livesPtr->unk20);
@@ -6068,7 +6117,7 @@ index d4a101ff..863c51c8 100644
      if (var24) {
          struct GroundLivesMeta_Sub1 *metaPtr;
  
-@@ -822,6 +943,10 @@ static s32 GroundLives_Add(s32 id_, const GroundLivesData *ptr, s32 group_, s32
+@@ -822,6 +960,10 @@ static s32 GroundLives_Add(s32 id_, const GroundLivesData *ptr, s32 group_, s32
      }
  
      GetCurrentDungeonBounds(&livesPtr->unk28, &livesPtr->unk30);
@@ -6079,7 +6128,7 @@ index d4a101ff..863c51c8 100644
      if (var24) {
          livesPtr->direction2 = -1;
          livesPtr->unk15E = 0x300;
-@@ -830,6 +955,13 @@ static s32 GroundLives_Add(s32 id_, const GroundLivesData *ptr, s32 group_, s32
+@@ -830,6 +972,13 @@ static s32 GroundLives_Add(s32 id_, const GroundLivesData *ptr, s32 group_, s32
          livesPtr->unk168 = 0x807;
          livesPtr->directionRelated = TRUE;
          livesPtr->unk16A = 0;
@@ -6093,7 +6142,7 @@ index d4a101ff..863c51c8 100644
          sub_80A7428(&livesPtr->unk170, livesPtr->unk2, livesPtr->speciesId, livesPtr->flags);
      }
  
-@@ -1603,13 +1735,20 @@ static s32 sub_80A9488(struct GroundLive *livesPtr, PixelPos *posArg1, PixelPos
+@@ -1603,13 +1752,20 @@ static s32 sub_80A9488(struct GroundLive *livesPtr, PixelPos *posArg1, PixelPos
      PixelPos posTemp = {((posArg2->x - 1) / 2048), ((posArg2->y - 1) / 2048)};
      PixelPos pixPos2 = {(posTemp.x- pixPos1.x) + 1, (posTemp.y -pixPos1.y) + 1};
  
@@ -6121,7 +6170,7 @@ index d4a101ff..863c51c8 100644
      }
      if (livesPtr->flags & 4) {
          if ((s16) GetLivesCollision_80A92A0(livesPtr->id, 4, posArg1, posArg2) >= 0)
-@@ -1633,13 +1772,20 @@ static s32 sub_80A95AC(struct GroundLive *livesPtr, PixelPos *posArg1, PixelPos
+@@ -1633,13 +1789,20 @@ static s32 sub_80A95AC(struct GroundLive *livesPtr, PixelPos *posArg1, PixelPos
      PixelPos posTemp = {((posArg2->x - 1) / 2048), ((posArg2->y - 1) / 2048)};
      PixelPos pixPos2 = {(posTemp.x- pixPos1.x) + 1, (posTemp.y -pixPos1.y) + 1};
  
