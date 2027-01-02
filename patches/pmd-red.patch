@@ -309,6 +309,19 @@ index 1ac7b0fe..9540874d 100644
  void InitGraphics(void);
  void ResetScheduledMemCopies(void);
  void ScheduleMemCopy(u32 *, const u32 *, u32);
+diff --git a/include/kecleon_bros4.h b/include/kecleon_bros4.h
+index bb5a1822..aca71d7a 100644
+--- a/include/kecleon_bros4.h
++++ b/include/kecleon_bros4.h
+@@ -16,4 +16,8 @@ s32 sub_801AEA8(void);
+ s32 sub_801AED0(s32 index);
+ void sub_801AEE4(s32 index, s32 value);
+ 
++#ifdef PLATFORM_3DS
++s32 Port_KecleonMarkedSellPrice(void);
++#endif
++
+ #endif // GUARD_KECLEON_BROS4_H
 diff --git a/include/moves.h b/include/moves.h
 index 6b86aa89..d7802539 100644
 --- a/include/moves.h
@@ -362,10 +375,10 @@ index 00000000..d576cc98
 +#endif
 diff --git a/include/port_new_run.h b/include/port_new_run.h
 new file mode 100644
-index 00000000..34b24d92
+index 00000000..339c7f3e
 --- /dev/null
 +++ b/include/port_new_run.h
-@@ -0,0 +1,90 @@
+@@ -0,0 +1,91 @@
 +#ifndef GUARD_PORT_NEW_RUN_H
 +#define GUARD_PORT_NEW_RUN_H
 +
@@ -400,7 +413,8 @@ index 00000000..34b24d92
 +#define PORT_PP_UP_MAX 5
 +#define PORT_PP_UP_CAP 99 // (the most PP: two digits)
 +u32 PortPpUpMaxPP(u32 basePP, u32 ups);
-+extern s8 gPortPpUpMove; // (the move the leader picked for its PP Up; -1: none)
++extern s8 gPortPpUpMove; // (the move picked for a PP Up; -1: none)
++extern s8 gPortEater; // (Eat / Ingest: the team member (gDungeon->teamPokemon) picked to eat it; -1: the one using it)
 +struct Entity;
 +s32 Port_ShowPpUpMovesMenu(struct Entity *entity); // (dungeon_menu_moves.c: the move picked, or -1)
 +#define PORT_PP_UP_ON() (gPortRunOptions[PORT_RUN_GINSENG_PP] != 0)
@@ -2256,19 +2270,48 @@ index 00000000..7371c3f2
 +    7356,
 +};
 diff --git a/src/dungeon_action_handler.c b/src/dungeon_action_handler.c
-index b662c374..bd3e832e 100644
+index b662c374..2935327c 100644
 --- a/src/dungeon_action_handler.c
 +++ b/src/dungeon_action_handler.c
-@@ -450,6 +450,9 @@ void sub_8067110(Entity *entity)
+@@ -24,6 +24,9 @@
+ #include "dungeon_random.h"
+ #include "dungeon_strings.h"
+ #include "dungeon_util.h"
++#ifdef PLATFORM_3DS
++#include "port_new_run.h"
++#endif
+ #include "friend_area.h"
+ #include "input.h"
+ #include "items.h"
+@@ -442,6 +445,15 @@ void sub_8067110(Entity *entity)
+ {
+     EntityInfo *info = GetEntInfo(entity);
+     Item *item = sub_8044D90(entity,0,8);
++#ifdef PLATFORM_3DS
++    // (Eat / Ingest: the team member picked to eat it, dungeon_menu_items.c)
++    Entity *user = entity;
++    if (gPortEater >= 0 && gPortEater < MAX_TEAM_MEMBERS && EntityIsValid(gDungeon->teamPokemon[gPortEater])) {
++        entity = gDungeon->teamPokemon[gPortEater];
++        info = GetEntInfo(entity);
++    }
++    gPortEater = -1;
++#endif
+ 
+     sub_8045BF8(gFormatBuffer_Items[0],item);
+     SetMessageArgument_2(gFormatBuffer_Monsters[0],info,0);
+@@ -450,7 +462,12 @@ void sub_8067110(Entity *entity)
  
          LogMessageByIdWithPopupCheckUser_Async(entity,sub_80464AC(item));
          item2 = *item;
 +#ifdef PLATFORM_3DS
 +        if (item2.id != ITEM_MUSIC_BOX) // (3DS port: the Music Box is kept, port_music_box.c)
-+#endif
++        sub_8044DF0(user,0,0x66); // (from the one whose item it was)
++#else
          sub_8044DF0(entity,0,0x66);
++#endif
          DungeonWaitFrames_Async(0x1e,0x11);
          sub_80479B8(0,0,0,entity,entity,&item2);
+         TriggerMonsterHouse_Async(entity,gDungeon->forceMonsterHouse);
 diff --git a/src/dungeon_ai_item_weight.c b/src/dungeon_ai_item_weight.c
 index 83c69850..5d727232 100644
 --- a/src/dungeon_ai_item_weight.c
@@ -2508,7 +2551,7 @@ index 4506e559..ae485122 100644
          }
      }
 diff --git a/src/dungeon_item_action.c b/src/dungeon_item_action.c
-index 997771dd..9f7bb87a 100644
+index 997771dd..519c8e2c 100644
 --- a/src/dungeon_item_action.c
 +++ b/src/dungeon_item_action.c
 @@ -1,4 +1,7 @@
@@ -2519,22 +2562,23 @@ index 997771dd..9f7bb87a 100644
  #include "globaldata.h"
  #include "dungeon_item_action.h"
  #include "dungeon_8041AD0.h"
-@@ -516,6 +519,34 @@ static void HungerSeedItemAction(Entity *pokemon, Entity * target)
+@@ -516,6 +519,35 @@ static void HungerSeedItemAction(Entity *pokemon, Entity * target)
    }
  }
  
 +#ifdef PLATFORM_3DS
 +s8 gPortPpUpMove = -1;
++s8 gPortEater = -1;
 +ALIGNED(4) static const u8 sPortPpUpRose[] = _("The max PP of {MOVE_ITEM_0}\nwent up!");
 +
-+// Ginseng -> PP Up: the leader's PP Up on the move it picked (dungeon_menu_items.c)
++// Ginseng -> PP Up: a team member's PP Up on the move picked (dungeon_menu_items.c)
 +static void PortPpUpItemAction(Entity *pokemon, Entity *target)
 +{
 +    EntityInfo *entityInfo = GetEntInfo(target);
 +    s32 id = gPortPpUpMove;
 +
 +    gPortPpUpMove = -1;
-+    if (entityInfo->isTeamLeader && id >= 0 && id < MAX_MON_MOVES) {
++    if (!entityInfo->isNotTeamMember && id >= 0 && id < MAX_MON_MOVES) {
 +        Move *move = &entityInfo->moves.moves[id];
 +        if (MoveFlagExists(move) && move->ginseng < PORT_PP_UP_MAX) {
 +            u32 before = GetMoveMaxPP(move), after;
@@ -2554,7 +2598,7 @@ index 997771dd..9f7bb87a 100644
  static void GinsengItemAction(Entity *pokemon, Entity * target)
  {
      s32 i;
-@@ -523,6 +554,13 @@ static void GinsengItemAction(Entity *pokemon, Entity * target)
+@@ -523,6 +555,13 @@ static void GinsengItemAction(Entity *pokemon, Entity * target)
      s32 moveBoost = 1;
      EntityInfo *entityInfo = GetEntInfo(target);
  
@@ -2568,7 +2612,7 @@ index 997771dd..9f7bb87a 100644
      if (DungeonRandInt(100) < gGinsengPlus3BoostChance) {
          moveBoost = 3;
      }
-@@ -960,8 +998,18 @@ static void WishStoneItemAction(Entity *pokemon, Entity *target, u8 r2)
+@@ -960,8 +999,18 @@ static void WishStoneItemAction(Entity *pokemon, Entity *target, u8 r2)
      LogMessageByIdWithPopupCheckUser_Async(pokemon, gPtrWishStoneCrumbledMessage);
  }
  
@@ -3244,7 +3288,7 @@ index 4a9a72ad..ebc461ad 100644
      gDungeon->unk181e8.unk1821A = 0;
  }
 diff --git a/src/dungeon_menu_items.c b/src/dungeon_menu_items.c
-index 342c9fa5..84202dd0 100644
+index 342c9fa5..04d874fa 100644
 --- a/src/dungeon_menu_items.c
 +++ b/src/dungeon_menu_items.c
 @@ -1,4 +1,10 @@
@@ -3268,21 +3312,40 @@ index 342c9fa5..84202dd0 100644
              DungeonRunFrameActions(0x14);
              if (!var_30) {
                  if (sUnknown_202F258 > 1) {
-@@ -312,6 +321,20 @@ bool8 ShowDungeonItemsMenu(Entity * a0, struct UnkMenuBitsStruct *a1)
+@@ -312,6 +321,39 @@ bool8 ShowDungeonItemsMenu(Entity * a0, struct UnkMenuBitsStruct *a1)
                      inputAction = 0;
                      break;
                  }
 +#ifdef PLATFORM_3DS
-+                else if (a0Info->action.action == ACTION_EAT_BERRY_SEED_DRINK && PORT_PP_UP_ON()
-+                         && sub_8044CC8(a0, &sUnknownActionUnk4, 0xA)->id == ITEM_GINSENG) {
-+                    // Ginseng -> PP Up: the move its PP Up goes to (B: back to the items)
-+                    s32 moveId = Port_ShowPpUpMovesMenu(GetLeader());
-+                    sub_803EAF0(0, NULL);
-+                    if (moveId >= 0) {
++                else if (a0Info->action.action == ACTION_EAT_BERRY_SEED_DRINK || a0Info->action.action == 0xE) {
++                    // As in Explorers of Sky: who eats it, with more of the
++                    // team on the floor (B: back to the items); Ginseng ->
++                    // PP Up: then the move its PP Up goes to
++                    Entity *eater = GetLeader();
++                    bool8 chosen = TRUE;
++                    s32 i, onFloor = 0, teamId = -1;
++
++                    for (i = 0; i < MAX_TEAM_MEMBERS; i++)
++                        if (EntityIsValid(gDungeon->teamPokemon[i]))
++                            onFloor++;
++                    if (onFloor > 1) {
++                        eater = ShowDungeonToWhichMonMenu(&teamId, 0);
++                        chosen = eater != NULL;
++                    }
++                    if (chosen && a0Info->action.action == ACTION_EAT_BERRY_SEED_DRINK && PORT_PP_UP_ON()
++                        && sub_8044CC8(a0, &sUnknownActionUnk4, 0xA)->id == ITEM_GINSENG) {
++                        s32 moveId = Port_ShowPpUpMovesMenu(eater);
++                        chosen = moveId >= 0;
 +                        gPortPpUpMove = (s8)moveId;
++                    }
++                    sub_803EAF0(0, NULL);
++                    if (chosen) {
++                        gPortEater = (s8)teamId;
 +                        inputAction = 0;
 +                        break;
 +                    }
++                    gPortEater = -1;
++                    gPortPpUpMove = -1;
 +                    SetLeaderActionToNothing(1);
 +                }
 +#endif
@@ -7544,8 +7607,123 @@ index a2ebfc31..155fbddb 100644
      }
  
      SortKecleonShopInventory();
+diff --git a/src/kecleon_bros1.c b/src/kecleon_bros1.c
+index 9a10e723..d5ae7e52 100644
+--- a/src/kecleon_bros1.c
++++ b/src/kecleon_bros1.c
+@@ -55,6 +55,9 @@ enum KecleonStoreStates
+     KECLEON_STORE_SELL_ITEM,
+     KECLEON_STORE_SELL_ALL_ITEMS,
+     KECLEON_STORE_SELL_ALL_ITEMS_RECEIPT,
++#ifdef PLATFORM_3DS
++    KECLEON_STORE_PORT_SELL_MARKED, // (the items marked with L / R, sold together)
++#endif
+ };
+ 
+ enum MenuActions
+@@ -119,6 +122,20 @@ static void sub_8019D4C(void);
+ static void ProceedToKecleonBros1FallbackState(void);
+ static void KecleonCalcSellPriceForAllItems(void);
+ static void SetKecleonPortraitSpriteId(bool32 angrySprite);
++#ifdef PLATFORM_3DS
++static void PortSellMarkedYesNoMenu(void);
++// (as Kecleon says each: KECLEON_DLG_09's, for the marked items)
++static const u8 sPortSellMarkedItemsAwake[] = _(" For those {COLOR CYAN}{VALUE_1}{RESET} items,\nI can offer you {COLOR CYAN}{VALUE_0}{RESET} {POKE}.\nWill you sell them for that price?");
++static const u8 sPortSellMarkedItemsAsleep[] = _(" Zzzzzz... Zzzzzz...?\nSelling those {COLOR CYAN}{VALUE_1}{RESET} items...?\nHow about {COLOR CYAN}{VALUE_0}{RESET} {POKE}?");
++static const u8 sPortSellMarkedWaresAwake[] = _(" Those {COLOR CYAN}{VALUE_1}{RESET} items, you say?\nFor them, I can offer {COLOR CYAN}{VALUE_0}{RESET} {POKE}.\nIs that acceptable?");
++static const u8 sPortSellMarkedWaresAsleep[] = _(" Zzzzzz... Zzzzzz...?\nThose {COLOR CYAN}{VALUE_1}{RESET} items?\nIs {COLOR CYAN}{VALUE_0}{RESET} {POKE} OK?");
++static const u8 *const sPortSellMarkedText[KECLEON_BROS_MODE_COUNT] = {
++    [KECLEON_BROS_MODE_ITEMS_AWAKE] = sPortSellMarkedItemsAwake,
++    [KECLEON_BROS_MODE_ITEMS_ASLEEP] = sPortSellMarkedItemsAsleep,
++    [KECLEON_BROS_MODE_WARES_AWAKE] = sPortSellMarkedWaresAwake,
++    [KECLEON_BROS_MODE_WARES_ASLEEP] = sPortSellMarkedWaresAsleep,
++};
++#endif
+ 
+ // arm9.bin::020252B0
+ bool8 CreateKecleonBros(u32 mode)
+@@ -212,6 +229,11 @@ u32 KecleonBrosCallback(void)
+         case KECLEON_STORE_SELL_ALL_ITEMS:
+             HandleKecleonBrosSellAllItemsMenu();
+             break;
++#ifdef PLATFORM_3DS
++        case KECLEON_STORE_PORT_SELL_MARKED:
++            PortSellMarkedYesNoMenu();
++            break;
++#endif
+         case KECLEON_STORE_BUY_ITEM_INFO:
+             sub_8019D30();
+             break;
+@@ -484,6 +506,15 @@ static void UpdateKecleonStoreDialogue(void)
+             SetKecleonPortraitSpriteId(FALSE);
+             CreateMenuDialogueBoxAndPortrait(gCommonKecleonBros[sKecleonBrosWork1->mode][KECLEON_DLG_10], 0, 5, sKecleonBrosWork1->menuItems, NULL, 4, 0, sKecleonBrosWork1->monPortraitPtr, 12);
+             break;
++#ifdef PLATFORM_3DS
++        case KECLEON_STORE_PORT_SELL_MARKED:
++            BuildKecleonBrosYesNoMenu();
++            gFormatArgs[0] = sKecleonBrosWork1->itemSellPrice;
++            gFormatArgs[1] = sub_801AEA8();
++            SetKecleonPortraitSpriteId(FALSE);
++            CreateMenuDialogueBoxAndPortrait(sPortSellMarkedText[sKecleonBrosWork1->mode], 0, 5, sKecleonBrosWork1->menuItems, NULL, 4, 0, sKecleonBrosWork1->monPortraitPtr, 12);
++            break;
++#endif
+         case KECLEON_STORE_SELL_ALL_ITEMS_RECEIPT:
+             sKecleonBrosWork1->fallbackState = KECLEON_STORE_MAIN_MENU;
+             SetKecleonPortraitSpriteId(FALSE);
+@@ -727,6 +758,33 @@ static void HandleKecleonBrosSellItemYesNoMenu(void)
+     }
+ }
+ 
++#ifdef PLATFORM_3DS
++// The items marked in the sell list: Yes sells them all, No back to the list (still marked)
++static void PortSellMarkedYesNoMenu(void)
++{
++    s32 menuAction, slotIndex;
++
++    if (sub_80144A4(&menuAction) == 0) {
++        switch (menuAction) {
++            case YES_ACTION:
++                for (slotIndex = INVENTORY_SIZE - 1; slotIndex >= 0; slotIndex--)
++                    if (sub_801AED0(slotIndex) != 0 && (gTeamInventoryRef->teamItems[slotIndex].flags & ITEM_FLAG_EXISTS))
++                        ClearItemSlotAt(slotIndex);
++                sub_801AE84();
++                FillInventoryGaps();
++                AddToTeamMoney(sKecleonBrosWork1->itemSellPrice);
++                PlaySound(332);
++                SetKecleonBrosState(KECLEON_STORE_SELL_ITEM_RECEIPT);
++                break;
++            case NO_ACTION:
++            case CANCEL_ACTION:
++                SetKecleonBrosState(KECLEON_STORE_SELL_ITEM_MENU);
++                break;
++        }
++    }
++}
++#endif
++
+ // arm9.bin::02023D98
+ static void HandleKecleonBrosSellAllItemsMenu(void)
+ {
+@@ -821,6 +879,17 @@ static void sub_8019B08(void)
+         case 0:
+             break;
+         case 3:
++#ifdef PLATFORM_3DS
++            if (sub_801AEA8() != 0) { // (items marked with L / R: sold together)
++                sKecleonBrosWork1->itemSellPrice = Port_KecleonMarkedSellPrice();
++                sub_8099690(0);
++                if (sKecleonBrosWork1->itemSellPrice + gTeamInventoryRef->teamMoney > MAX_TEAM_MONEY)
++                    SetKecleonBrosState(KECLEON_STORE_SELL_ITEM_TOO_MUCH_MONEY);
++                else
++                    SetKecleonBrosState(KECLEON_STORE_PORT_SELL_MARKED);
++                break;
++            }
++#endif
+             sKecleonBrosWork1->soldItemInventoryIndex = sub_801A8AC();
+             sKecleonBrosWork1->soldItem = gTeamInventoryRef->teamItems[sKecleonBrosWork1->soldItemInventoryIndex];
+             sKecleonBrosWork1->itemSellPrice = GetActualSellPrice(&sKecleonBrosWork1->soldItem);
 diff --git a/src/kecleon_bros4.c b/src/kecleon_bros4.c
-index 13f60671..7e437b54 100644
+index 13f60671..c0156567 100644
 --- a/src/kecleon_bros4.c
 +++ b/src/kecleon_bros4.c
 @@ -1,4 +1,7 @@
@@ -7567,6 +7745,77 @@ index 13f60671..7e437b54 100644
      switch (GetKeyPress(&gUnknown_203B224->unk54.m.input)) {
          case INPUT_B_BUTTON: {
              PlayMenuSoundEffect(MENU_SFX_BACK);
+@@ -105,6 +112,11 @@ u32 sub_801A6E8(bool8 param_1)
+                 case 4: {
+                     Item item = gTeamInventoryRef->teamItems[sub_801A8AC()];
+ 
++#ifdef PLATFORM_3DS
++                    if (sub_801AEA8() != 0) // (items marked with L or R: those sold, kecleon_bros1.c)
++                        PlayMenuSoundEffect(MENU_SFX_ACCEPT);
++                    else
++#endif
+                     if (IsShoppableItem(item.id) && GetActualSellPrice(&item) + gTeamInventoryRef->teamMoney <= MAX_TEAM_MONEY)
+                         PlayMenuSoundEffect(MENU_SFX_ACCEPT);
+                     else
+@@ -137,6 +149,25 @@ u32 sub_801A6E8(bool8 param_1)
+ 
+                 PlayMenuSoundEffect(MENU_SFX_FAIL);
+             }
++#ifdef PLATFORM_3DS
++            // Selling (as in Explorers of Sky): L or R marks items, sold
++            // together with A; as many as the team's money can take
++            else if (gUnknown_203B224->unk0 == 4) {
++                s32 index = sub_801A8AC();
++                Item item = gTeamInventoryRef->teamItems[index];
++
++                if (gUnknown_203B224->unk4[index] != 0
++                    || (IsShoppableItem(item.id)
++                        && Port_KecleonMarkedSellPrice() + GetActualSellPrice(&item) + gTeamInventoryRef->teamMoney <= MAX_TEAM_MONEY)) {
++                    PlayMenuSoundEffect(MENU_SFX_TOGGLE);
++                    gUnknown_203B224->unk4[index] ^= 1;
++                    MenuCursorUpdate(&gUnknown_203B224->unk54.m.input, 0);
++                    sub_801A9E0();
++                    return 1;
++                }
++                PlayMenuSoundEffect(MENU_SFX_FAIL);
++            }
++#endif
+             break;
+         }
+         case INPUT_SELECT_BUTTON: {
+@@ -311,7 +342,12 @@ void sub_801A9E0(void)
+         }
+ 
+         if (sub_801AED0(teamItemIndex) & 1)
++#ifdef PLATFORM_3DS
++            // (the sell list's marked items: up to their prices, which the highlight would hide)
++            sub_8007B7C(gUnknown_203B224->unk54.m.menuWinId, 8, GetMenuEntryYCoord(&gUnknown_203B224->unk54.m.input, r7), gUnknown_203B224->unk0 == 4 ? 96 : (gUnknown_203B224->unk54.m.menuWindow->width - 2) * 8, 10);
++#else
+             sub_8007B7C(gUnknown_203B224->unk54.m.menuWinId, 8, GetMenuEntryYCoord(&gUnknown_203B224->unk54.m.input, r7), (gUnknown_203B224->unk54.m.menuWindow->width - 2) * 8, 10);
++#endif
+     }
+ 
+     sub_80073E0(gUnknown_203B224->unk54.m.menuWinId);
+@@ -407,6 +443,19 @@ s32 sub_801AEA8(void)
+     return count;
+ }
+ 
++#ifdef PLATFORM_3DS
++// The sell list's marked items (L / R): what they sell for together
++s32 Port_KecleonMarkedSellPrice(void)
++{
++    s32 index, total = 0;
++
++    for (index = 0; index < INVENTORY_SIZE; index++)
++        if (gUnknown_203B224->unk4[index] != 0 && (gTeamInventoryRef->teamItems[index].flags & ITEM_FLAG_EXISTS))
++            total += GetActualSellPrice(&gTeamInventoryRef->teamItems[index]);
++    return total;
++}
++#endif
++
+ s32 sub_801AED0(s32 index)
+ {
+     return gUnknown_203B224->unk4[index];
 diff --git a/src/m4a.c b/src/m4a.c
 index 2bcf6f8a..603c0a3d 100644
 --- a/src/m4a.c
@@ -11253,10 +11502,10 @@ index 00000000..afc73c69
 +#endif
 diff --git a/src/port_music_box.c b/src/port_music_box.c
 new file mode 100644
-index 00000000..ee450c96
+index 00000000..bfa19220
 --- /dev/null
 +++ b/src/port_music_box.c
-@@ -0,0 +1,517 @@
+@@ -0,0 +1,544 @@
 +// 3DS port: the Music Box, in dungeons. Used, it plays its tune, then a menu:
 +//   Blue Rescue Team Music   a song from Blue Rescue Team's ROM (the one
 +//                            Music Options plays)
@@ -11299,11 +11548,15 @@ index 00000000..ee450c96
 +static s32 sBoxTrack = -1;   // the song playing (slot track), or -1
 +static s32 sBoxSource = -1;  // ... where it's from (BOX_*)
 +static s32 sBoxIndex;        // ... and its index in that list
++static s32 sBoxPreview = -1; // a song heard in the list (Y), or -1: while the list is open
++static bool8 sListSongs;     // (the list open is a list of songs: Y plays them)
 +
 +// The Music Box's song (slot track) while it plays (port_extra_music.c):
 +// -1 once the Music Box is gone from the Toolbox, or out of the dungeon
 +s32 PortMusicBox_Track(void)
 +{
++    if (sBoxPreview >= 0 && gDungeon != NULL)
++        return sBoxPreview;
 +    if (sBoxTrack < 0)
 +        return -1;
 +    if (gDungeon == NULL || !ItemInInventoryOrHeld(ITEM_MUSIC_BOX)) {
@@ -11464,9 +11717,9 @@ index 00000000..ee450c96
 +
 +    if (onPage < 1)
 +        onPage = 1;
-+    // (the tab: the list's name and its page)
-+    Plain(plain, 28, title);
-+    snprintf(text, sizeof(text), "%s  %d/%d", plain, page + 1, pages);
++    // (the tab: the list's name and its page; a list of songs: Y to hear one)
++    Plain(plain, sListSongs ? 20 : 28, title);
++    snprintf(text, sizeof(text), sListSongs ? "%s  %d/%d   Y: Listen" : "%s  %d/%d", plain, page + 1, pages);
 +    SetMenu(sel - first, onPage, 0);
 +    ShowWindow(LIST_X, LIST_WIDTH, LIST_PER_PAGE, text);
 +    sub_80137B0(&gDungeonMenu, 0);
@@ -11482,14 +11735,34 @@ index 00000000..ee450c96
 +    sub_80073E0(0);
 +}
 +
-+// The list's cursor (up/down, left/right a page) until A (the entry) or B (-1)
++static s32 SongTrack(s32 source, s32 i);
++static s32 sListSource;
++
++// The list's cursor (up/down, left/right a page) until A (the entry) or B
++// (-1); a list of songs: Y (or SELECT) plays the one at the cursor, and
++// again stops it
 +static s32 ListInput(const char **title, s32 count, s32 sel, LabelFunc label)
 +{
++    bool8 yWas = TRUE; // (Y still held from before the list: not a press)
 +    PrintList(*title, count, sel, label);
 +    while (TRUE) {
 +        s32 next = sel;
++        bool8 y;
 +        AddMenuCursorSprite(&gDungeonMenu);
 +        DungeonRunFrameActions(0x24);
++        y = Port_YHeld();
++        if (sListSongs && count > 0 && ((y && !yWas) || (gRealInputs.pressed & SELECT_BUTTON))) {
++            s32 track = SongTrack(sListSource, sel);
++            if (track >= 0 && track != sBoxPreview) {
++                PlayDungeonConfirmationSE();
++                sBoxPreview = track;
++            }
++            else {
++                PlayDungeonCancelSE();
++                sBoxPreview = -1;
++            }
++        }
++        yWas = y;
 +        if (count > 0) {
 +            if (gRealInputs.repeated & DPAD_DOWN)
 +                next = sel + 1 < count ? sel + 1 : 0;
@@ -11527,7 +11800,7 @@ index 00000000..ee450c96
 +
 +// --- Songs ----------------------------------------------------------------------
 +
-+static s32 sListSource; // (the list's labels: its songs)
++// (sListSource: the list's labels, its songs)
 +
 +static const char *SongLabel(s32 i, bool8 *star)
 +{
@@ -11567,7 +11840,10 @@ index 00000000..ee450c96
 +    if (sel < 0 || sel >= count)
 +        sel = 0;
 +    sListSource = source;
++    sListSongs = TRUE;
 +    picked = ListInput(&title, count, sel, SongLabel);
++    sListSongs = FALSE;
++    sBoxPreview = -1; // (what was playing before again, or the song picked)
 +    if (picked >= 0) {
 +        PlayDungeonConfirmationSE();
 +        sLastSong[source] = picked;
